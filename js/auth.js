@@ -49,7 +49,7 @@ if (authForm) {
     signinBtn.textContent = 'Signing in...';
 
     try {
-      const { error } = await supabase.auth.signInWithPassword({ email, password });
+      const { error } = await window.supabase.auth.signInWithPassword({ email, password });
       if (error) throw error;
       window.location.href = 'dashboard.html';
     } catch (err) {
@@ -72,7 +72,7 @@ if (signupForm) {
     signupBtn.textContent = 'Creating account...';
 
     try {
-      const { data, error } = await supabase.auth.signUp({
+      const { data, error } = await window.supabase.auth.signUp({
         email,
         password,
         options: { data: { full_name: fullName } }
@@ -109,7 +109,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   // Initialize auth state listener
-  supabase.auth.onAuthStateChange((event, session) => {
+  window.supabase.auth.onAuthStateChange((event, session) => {
     if (event === 'SIGNED_OUT') {
       if (window.location.pathname.includes('index.html') === false && !window.location.pathname.endsWith('/')) {
         // Only redirect if not already on login page
@@ -122,7 +122,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const userProfile = document.getElementById('user-profile');
   const userInitial = document.getElementById('user-initial');
   if (userProfile && userInitial) {
-    supabase.auth.getSession().then(async ({ data: { session } }) => {
+    window.supabase.auth.getSession().then(async ({ data: { session } }) => {
       if (session?.user) {
         const email = session.user.email;
         userInitial.textContent = email ? email.charAt(0).toUpperCase() : 'U';
@@ -150,7 +150,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   const publicPages = ['index.html', ''];
   
   if (!publicPages.includes(currentPage)) {
-    const { data: { session } } = await supabase.auth.getSession();
+    const { data: { session } } = await window.supabase.auth.getSession();
     if (!session) {
       window.location.href = 'index.html';
     } else {
