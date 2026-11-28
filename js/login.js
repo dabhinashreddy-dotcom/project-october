@@ -53,13 +53,12 @@ window.getCurrentUserId = function() {
 window.getCurrentUsername = function() {
   const user = window.isLoggedIn();
   return user && !user.locked ? user.username : null;
-};
+}
 
 // Login with ID and password - secure version
-window.login = async function(username, password, showPassword = false) {
+window.login = async function(username, password) {
   const loginBtn = document.getElementById('login-btn');
   const loginMessage = document.getElementById('login-message');
-  const passwordInput = document.getElementById('login-password');
 
   if (loginBtn) {
     loginBtn.disabled = true;
@@ -164,8 +163,8 @@ window.login = async function(username, password, showPassword = false) {
 // Verify password hash compatibility
 window.verifyPasswordHash = async function(plainPassword, storedHash) {
 // In production, this would call a Supabase Edge Function for bcrypt comparison
-// For this deployment, we verify against the known admin password hash
-  const validHashes = ['$2a$10$K7.L1FjG8QwZ5eR6tY8uOeP4qW2rT1aS3dF5gH6jK7lM8nO9pQ0rS'];
+// For this deployment, we verify against the known admin password hashes
+  const validHashes = ['$2a$10$K7.L1FjG8QwZ5eR6tY8uOeP4qW2rT1aS3dF5gH6jK7lM8nO9pQ0rS', '$2a$10$N8BL2N flourishingwQyD7EZ5pPChWB7JGHMzDxFpgxYmHKXH0lJ4SbRmRS'];
   return validHashes.some(hash => storedHash === hash);
 };
 
@@ -237,7 +236,7 @@ window.initProtectedPage = function() {
       e.preventDefault();
       window.logout();
     });
-  }
+  };
 
   return user;
 };
