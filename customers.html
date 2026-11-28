@@ -1,76 +1,94 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Customers - NARIUS By Abhinash</title>
-  <link rel="stylesheet" href="css/style.css"><link rel="stylesheet" href="css/dark-mode.css">
-  <link rel="icon" type="image/svg+xml" href="favicon.svg">
-  <link rel="manifest" href="manifest.json"><meta name="theme-color" content="#F5D76E">
+  <link rel="stylesheet" href="css/style.css">
+  <link rel="manifest" href="manifest.json">
 </head>
 <body class="light-mode">
   <div class="app-wrapper">
     <nav class="top-nav">
-      <div class="nav-brand" onclick="location.href='dashboard.html'"><span class="logo">N</span> NARIUS By Abhinash</div>
+      <div class="nav-brand">
+        <div class="logo-icon">N</div>
+        <span>NARIUS</span>
+      </div>
       <div class="nav-actions">
-        <button class="btn btn-icon" id="theme-toggle"><span class="theme-icon">🌙</span></button>
-        <div class="user-profile" id="user-profile"><span id="user-initial">U</span></div>
+        <button class="btn btn-icon" id="theme-toggle" aria-label="Toggle dark mode">
+          <span></span>
+        </button>
+        <div class="user-profile">
+          <span id="user-initial">U</span>
+        </div>
       </div>
     </nav>
     <div class="app-body">
       <aside class="sidebar">
-        <ul class="nav-menu">
-          <li><a href="dashboard.html" class="nav-link"><span>📊</span> Dashboard</a></li>
-          <li><a href="billing.html" class="nav-link"><span>🧾</span> New Billing</a></li>
-          <li><a href="sales.html" class="nav-link"><span>📜</span> Sales History</a></li>
-          <li><a href="customers.html" class="nav-link active"><span>👥</span> Customers</a></li>
-          <li><a href="products.html" class="nav-link"><span>📦</span> Products</a></li>
-          <li><a href="inventory.html" class="nav-link"><span>📋</span> Inventory</a></li>
-          <li><a href="expenses.html" class="nav-link"><span>💸</span> Expenses</a></li>
-          <li><a href="analytics.html" class="nav-link"><span>📈</span> Analytics</a></li>
-          <li><a href="backup.html" class="nav-link"><span>💾</span> Backup</a></li>
-          <li><a href="settings.html" class="nav-link"><span>⚙️</span> Settings</a></li>
+        <ul class="sidebar-nav" id="customers-sidebar">
+          <li><a href="dashboard.html" class="active"><span class="nav-icon">📊</span> Dashboard</a></li>
+          <li><a href="billing.html" class=""><span class="nav-icon">🧾</span> New Billing</a></li>
+          <li><a href="sales.html" class=""><span class="nav-icon">📜</span> Sales History</a></li>
+          <li><a href="customers.html" class="active"><span class="nav-icon">👥</span> Customers</a></li>
+          <li><a href="products.html" class=""><span class="nav-icon">📦</span> Products</a></li>
+          <li><a href="inventory.html" class=""><span class="nav-icon">📋</span> Inventory</a></li>
+          <li><a href="expenses.html" class=""><span class="nav-icon">💸</span> Expenses</a></li>
+          <li><a href="analytics.html" class=""><span class="nav-icon">📈</span> Analytics</a></li>
+          <li><a href="backup.html" class=""><span class="nav-icon">💾</span> Backup</a></li>
+          <li><a href="settings.html" class=""><span class="nav-icon">⚙️</span> Settings</a></li>
         </ul>
-        <div class="sidebar-footer"><button class="btn btn-outline btn-full" id="logout-btn">Sign Out</button></div>
+        <div class="sidebar-footer">
+          <button class="btn btn-outline" id="logout-btn">Sign Out</button>
+        </div>
       </aside>
       <main class="main-content">
         <header class="page-header">
           <h1>Customers</h1>
-          <button class="btn btn-primary" onclick="addCustomer()">+ Add Customer</button>
         </header>
         <div class="card">
-          <div class="table-wrapper" id="customers-table-container"><p class="empty-state">Loading customers...</p></div>
+          <button class="btn btn-primary" onclick="addCustomer()">+ Add Customer</button>
+          <div class="table-wrapper" id="customers-table-container">
+            <p class="empty-state">No customers yet.</p>
+          </div>
         </div>
       </main>
     </div>
   </div>
+
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="js/supabase-client.js"></script><script src="js/login.js"></script><script src="js/db.js"></script>
+  <script src="js/supabase-client.js"></script>
+  <script src="js/login.js"></script>
+  <script src="js/db.js"></script>
   <script>
     document.addEventListener('DOMContentLoaded', async () => {
       const user = window.initProtectedPage ? window.initProtectedPage() : null;
       if (!user) return;
-      loadCustomers();
-    });
-    async function loadCustomers() {
       const container = document.getElementById('customers-table-container');
       try {
         const customers = await db.getCustomers();
         if (customers.length === 0) { container.innerHTML = '<p class="empty-state">No customers yet.</p>'; return; }
-        let html = '<table><thead><tr><th>Name</th><th>Phone</th><th>Total Purchases</th><th>Outstanding</th></tr></thead><tbody>';
+        let html = '<table class="data-table"><thead><tr><th>Name</th><th>Phone</th><th>Total Purchases</th><th>Outstanding</th></tr></thead><tbody>';
         customers.forEach(c => {
           html += `<tr><td>${c.name}</td><td>${c.phone || '-'}</td><td>₹${(c.total_purchases || 0).toFixed(2)}</td><td>₹${(c.outstanding_balance || 0).toFixed(2)}</td></tr>`;
         });
         html += '</tbody></table>';
         container.innerHTML = html;
       } catch(err) { container.innerHTML = '<p class="empty-state">Error loading customers.</p>'; console.error(err); }
-    }
+    });
     async function addCustomer() {
       const name = prompt('Customer name:'); if (!name) return;
       const phone = prompt('Phone (optional):') || '';
       const address = prompt('Address (optional):') || '';
       try {
         await db.createCustomer({ name, phone, address, total_purchases: 0, outstanding_balance: 0 });
-        loadCustomers();
+        const container = document.getElementById('customers-table-container');
+        const customers = await db.getCustomers();
+        let html = '<table class="data-table"><thead><tr><th>Name</th><th>Phone</th><th>Total Purchases</th><th>Outstanding</th></tr></thead><tbody>';
+        customers.forEach(c => {
+          html += `<tr><td>${c.name}</td><td>${c.phone || '-'}</td><td>₹${(c.total_purchases || 0).toFixed(2)}</td><td>₹${(c.outstanding_balance || 0).toFixed(2)}</td></tr>`;
+        });
+        html += '</tbody></table>';
+        container.innerHTML = html;
       } catch(err) { alert('Error: ' + err.message); }
     }
   </script>

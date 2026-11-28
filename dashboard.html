@@ -5,22 +5,21 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Dashboard - NARIUS By Abhinash</title>
   <link rel="stylesheet" href="css/style.css">
-  <link rel="stylesheet" href="css/dark-mode.css">
-  <link rel="icon" type="image/svg+xml" href="favicon.svg">
   <link rel="manifest" href="manifest.json">
   <meta name="theme-color" content="#F5D76E">
 </head>
 <body class="light-mode">
   <div class="app-wrapper">
     <nav class="top-nav">
-      <div class="nav-brand" onclick="location.href='dashboard.html'">
-        <span class="logo">N</span> NARIUS By Abhinash
+      <div class="nav-brand">
+        <div class="logo-icon">N</div>
+        <span>NARIUS</span>
       </div>
       <div class="nav-actions">
-        <button class="btn btn-icon" id="theme-toggle" title="Toggle Dark Mode">
-          <span class="theme-icon">🌙</span>
+        <button class="btn btn-icon" id="theme-toggle" aria-label="Toggle dark mode">
+          <span></span>
         </button>
-        <div class="user-profile" id="user-profile">
+        <div class="user-profile">
           <span id="user-initial">U</span>
         </div>
       </div>
@@ -28,20 +27,24 @@
 
     <div class="app-body">
       <aside class="sidebar">
-        <ul class="nav-menu">
-          <li><a href="dashboard.html" class="nav-link active"><span>📊</span> Dashboard</a></li>
-          <li><a href="billing.html" class="nav-link"><span>🧾</span> New Billing</a></li>
-          <li><a href="sales.html" class="nav-link"><span>📜</span> Sales History</a></li>
-          <li><a href="customers.html" class="nav-link"><span>👥</span> Customers</a></li>
-          <li><a href="products.html" class="nav-link"><span>📦</span> Products</a></li>
-          <li><a href="inventory.html" class="nav-link"><span>📋</span> Inventory</a></li>
-          <li><a href="expenses.html" class="nav-link"><span>💸</span> Expenses</a></li>
-          <li><a href="analytics.html" class="nav-link"><span>📈</span> Analytics</a></li>
-          <li><a href="backup.html" class="nav-link"><span>💾</span> Backup</a></li>
-          <li><a href="settings.html" class="nav-link"><span>⚙️</span> Settings</a></li>
+        <div class="sidebar-brand">
+          <div class="logo-icon">N</div>
+          <span>NARIUS</span>
+        </div>
+        <ul class="sidebar-nav" id="sidebar-nav">
+          <li><a href="dashboard.html" class="active"><span class="nav-icon">📊</span> Dashboard</a></li>
+          <li><a href="billing.html" class=""><span class="nav-icon">🧾</span> New Billing</a></li>
+          <li><a href="sales.html" class=""><span class="nav-icon">📜</span> Sales History</a></li>
+          <li><a href="customers.html" class=""><span class="nav-icon">👥</span> Customers</a></li>
+          <li><a href="products.html" class=""><span class="nav-icon">📦</span> Products</a></li>
+          <li><a href="inventory.html" class=""><span class="nav-icon">📋</span> Inventory</a></li>
+          <li><a href="expenses.html" class=""><span class="nav-icon">💸</span> Expenses</a></li>
+          <li><a href="analytics.html" class=""><span class="nav-icon">📈</span> Analytics</a></li>
+          <li><a href="backup.html" class=""><span class="nav-icon">💾</span> Backup</a></li>
+          <li><a href="settings.html" class=""><span class="nav-icon">⚙️</span> Settings</a></li>
         </ul>
         <div class="sidebar-footer">
-          <button class="btn btn-outline btn-full" id="logout-btn">Sign Out</button>
+          <button class="btn btn-outline" id="logout-btn">Sign Out</button>
         </div>
       </aside>
 
@@ -54,23 +57,35 @@
         <div class="stats-grid">
           <div class="stat-card">
             <div class="stat-icon">💰</div>
-            <div class="stat-info"><h3 id="stat-sales">₹0</h3><span>Total Sales</span></div>
+            <div class="stat-info">
+              <h3 id="stat-sales">0</h3>
+              <span>Total Sales</span>
+            </div>
           </div>
           <div class="stat-card">
             <div class="stat-icon">🧾</div>
-            <div class="stat-info"><h3 id="stat-bills">0</h3><span>Total Bills</span></div>
+            <div class="stat-info">
+              <h3 id="stat-bills">0</h3>
+              <span>Total Bills</span>
+            </div>
           </div>
           <div class="stat-card">
             <div class="stat-icon">👥</div>
-            <div class="stat-info"><h3 id="stat-customers">0</h3><span>Customers</span></div>
+            <div class="stat-info">
+              <h3 id="stat-customers">0</h3>
+              <span>Customers</span>
+            </div>
           </div>
           <div class="stat-card">
             <div class="stat-icon">⚠️</div>
-            <div class="stat-info"><h3 id="stat-outstanding">₹0</h3><span>Outstanding</span></div>
+            <div class="stat-info">
+              <h3 id="stat-outstanding">0</h3>
+              <span>Outstanding</span>
+            </div>
           </div>
         </div>
 
-        <div class="dashboard-grid">
+        <div class="dashboard-layout">
           <div class="card">
             <h2>Recent Sales</h2>
             <div class="table-wrapper" id="recent-sales-container">

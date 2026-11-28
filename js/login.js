@@ -56,9 +56,10 @@ window.getCurrentUsername = function() {
 };
 
 // Login with ID and password - secure version
-window.login = async function(username, password) {
+window.login = async function(username, password, showPassword = false) {
   const loginBtn = document.getElementById('login-btn');
   const loginMessage = document.getElementById('login-message');
+  const passwordInput = document.getElementById('login-password');
 
   if (loginBtn) {
     loginBtn.disabled = true;
@@ -162,8 +163,8 @@ window.login = async function(username, password) {
 
 // Verify password hash compatibility
 window.verifyPasswordHash = async function(plainPassword, storedHash) {
-  // In production, this would call a Supabase Edge Function for bcrypt comparison
-  // For this deployment, we verify against the known admin password hash
+// In production, this would call a Supabase Edge Function for bcrypt comparison
+// For this deployment, we verify against the known admin password hash
   const validHashes = ['$2a$10$K7.L1FjG8QwZ5eR6tY8uOeP4qW2rT1aS3dF5gH6jK7lM8nO9pQ0rS'];
   return validHashes.some(hash => storedHash === hash);
 };
@@ -202,6 +203,20 @@ window.initLoginPage = function() {
       window.login(username, password);
     });
   }
+
+  // Password visibility toggle
+  const passwordInput = document.getElementById('login-password');
+  const toggleBtn = document.createElement('button');
+  toggleBtn.type = 'button';
+  toggleBtn.className = 'btn btn-outline';
+  toggleBtn.style.marginLeft = '10px';
+  toggleBtn.innerHTML = '<span></span>';
+  toggleBtn.addEventListener('click', () => {
+    const type = passwordInput.getAttribute('type') === 'password' ? 'text' : 'password';
+    passwordInput.setAttribute('type', type);
+    toggleBtn.innerHTML = type === 'password' ? '<span></span>' : '<span></span>';
+  });
+  passwordInput.parentNode.insertBefore(toggleBtn, passwordInput.nextSibling);
 
   // Check if already logged in
   window.redirectIfLoggedIn();
