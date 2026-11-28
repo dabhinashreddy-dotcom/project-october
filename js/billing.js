@@ -1,16 +1,14 @@
 // ============================================================================
-// Billing / POS Logic
+// NARIUS By Abhinash - Billing / POS Logic
 // ============================================================================
 
 let currentBill = { items: [], customer: null, subtotal: 0, discount: 0, tax: 0, total: 0, paymentMethod: 'cash', splitPayment: { cash: 0, upi: 0, card: 0, credit: 0 }, notes: '' };
-let currentUser = null;
 let products = [];
 let customers = [];
 
 document.addEventListener('DOMContentLoaded', async () => {
-  const { data: { session } } = await supabase.auth.getSession();
-  if (session) {
-    currentUser = session.user;
+  const user = window.initProtectedPage ? window.initProtectedPage() : null;
+  if (user) {
     await loadData();
     setupEventListeners();
     updateTotals();
@@ -66,6 +64,8 @@ function setupEventListeners() {
   document.getElementById('print-bill-btn').addEventListener('click', printBill);
   document.getElementById('whatsapp-bill-btn').addEventListener('click', shareWhatsApp);
   document.getElementById('add-customer-btn').addEventListener('click', addNewCustomer);
+}
+
 async function handleProductSearch(query) {
   const suggestions = document.getElementById('product-suggestions');
   if (!query) { suggestions.style.display = 'none'; return; }
@@ -77,13 +77,19 @@ async function handleProductSearch(query) {
   if (results.length === 0) { suggestions.style.display = 'none'; return; }
   suggestions.innerHTML = results.map(p => `
     <div class="suggestion-item" data-id="${p.id}" data-name="${p.name}" data-price="${p.selling_price}" data-gst="${p.gst_rate}" data-hsn="${p.hsn_code || ''}">
-      ${p.name} - ₹${p.selling_price} ${p.barcode ? `• ${p.barcode}` : ''}
+      ${p.name} - ₹${p.selling_price} ${p.barcode ? '• ' + p.barcode : ''}
     </div>
   `).join('');
   suggestions.style.display = 'block';
   suggestions.querySelectorAll('.suggestion-item').forEach(item => {
     item.addEventListener('click', () => {
-      const product = { id: item.dataset.id, name: item.dataset.name, price: parseFloat(item.dataset.price), gstRate: parseFloat(item.dataset.gst), hsnCode: item.dataset.hsn };
+      const product = {
+        id: item.dataset.id,
+        name: item.dataset.name,
+        price: parseFloat(item.dataset.price),
+        gstRate: parseFloat(item.dataset.gst),
+        hsnCode: item.dataset.hsn
+      };
       document.getElementById('product-search').value = product.name;
       document.getElementById('product-suggestions').style.display = 'none';
       document.getElementById('item-qty').focus();
@@ -102,7 +108,7 @@ async function handleCustomerSearch(query) {
   if (results.length === 0) { suggestions.style.display = 'none'; return; }
   suggestions.innerHTML = results.map(c => `
     <div class="suggestion-item" data-id="${c.id}" data-name="${c.name}" data-phone="${c.phone || ''}">
-      ${c.name} ${c.phone ? `• ${c.phone}` : ''}
+      ${c.name} ${c.phone ? '• ' + c.phone : ''}
     </div>
   `).join('');
   suggestions.style.display = 'block';
@@ -116,6 +122,7 @@ async function handleCustomerSearch(query) {
     });
   });
 }
+
 function addItemToBill() {
   const product = window.selectedProduct;
   if (!product) { alert('Please select a product first'); return; }
@@ -145,13 +152,13 @@ function renderBillItems() {
   empty.style.display = 'none';
   tbody.innerHTML = currentBill.items.map((item, index) => `
     <tr>
-      <td>${item.product_name} ${item.hsn_code ? `<br><small style="color:#636E72">HSN: ${item.hsn_code}</small>` : ''}</td>
+      <td>${item.product_name} ${item.hsn_code ? '<br><small style="color:#636E72">HSN: ' + item.hsn_code + '</small>' : ''}</td>
       <td>${item.quantity}</td>
       <td>₹${item.unit_price.toFixed(2)}</td>
       <td>₹${item.discount_amount.toFixed(2)}</td>
       <td>₹${item.tax_amount.toFixed(2)}</td>
       <td>₹${item.total.toFixed(2)}</td>
-      <td><button class="btn btn-icon" onclick="removeItem(${index})" style="padding:0.25rem;">✕</button></td>
+      <td><button class="btn btn-icon" onclick="removeItem(' + index + ')" style="padding:0.25rem;">✕</button></td>
     </tr>
   `).join('');
 }
@@ -164,11 +171,12 @@ function updateTotals() {
   const tax = currentBill.items.reduce((sum, item) => sum + item.tax_amount, 0);
   const total = subtotal + tax;
   currentBill.subtotal = subtotal; currentBill.discount = discount; currentBill.tax = tax; currentBill.total = total;
-  document.getElementById('amt-subtotal').textContent = `₹${subtotal.toFixed(2)}`;
-  document.getElementById('amt-discount').textContent = `₹${discount.toFixed(2)}`;
-  document.getElementById('amt-tax').textContent = `₹${tax.toFixed(2)}`;
-  document.getElementById('amt-total').textContent = `₹${total.toFixed(2)}`;
+  document.getElementById('amt-subtotal').textContent = '₹' + subtotal.toFixed(2);
+  document.getElementById('amt-discount').textContent = '₹' + discount.toFixed(2);
+  document.getElementById('amt-tax').textContent = '₹' + tax.toFixed(2);
+  document.getElementById('amt-total').textContent = '₹' + total.toFixed(2);
 }
+
 async function generateBill() {
   if (currentBill.items.length === 0) { alert('Please add at least one item'); return; }
   const btn = document.getElementById('generate-bill-btn');
@@ -178,23 +186,22 @@ async function generateBill() {
     const customerPhone = document.getElementById('customer-phone').value || '';
     const paymentMethod = document.querySelector('input[name="payment-method"]:checked').value;
     const total = currentBill.total;
-    const billNumber = 'INV-' + Date.now().toString().slice(-6);
+    const billNumber = 'NARIUS-' + Date.now().toString().slice(-6);
     let paymentDetails = {};
     if (paymentMethod === 'split') { paymentDetails = currentBill.splitPayment; } else { paymentDetails[paymentMethod] = total; }
     const billData = {
-      user_id: currentUser.id, bill_number: billNumber, customer_name: customerName,
-      customer_phone: customerPhone, customer_address: '', subtotal: currentBill.subtotal,
-      discount_amount: currentBill.discount, discount_type: 'fixed', tax_amount: currentBill.tax,
-      total_amount: currentBill.total, payment_status: 'paid', payment_method: paymentMethod,
-      payment_details: paymentDetails, notes: document.getElementById('bill-notes').value || '',
-      is_synced: navigator.onLine
+      bill_number: billNumber, customer_name: customerName, customer_phone: customerPhone,
+      customer_address: '', subtotal: currentBill.subtotal, discount_amount: currentBill.discount,
+      discount_type: 'fixed', tax_amount: currentBill.tax, total_amount: currentBill.total,
+      payment_status: 'paid', payment_method: paymentMethod, payment_details: paymentDetails,
+      notes: document.getElementById('bill-notes').value || '', is_synced: navigator.onLine
     };
     const bill = await db.createBill(billData);
     for (const item of currentBill.items) {
       await db.createBillItem({ ...item, bill_id: bill.id || bill.offline_id });
       if (item.product_id) await db.updateProductStock(item.product_id, item.quantity);
     }
-    await db.createPayment({ user_id: currentUser.id, bill_id: bill.id || bill.offline_id, amount: total, method: paymentMethod, notes: paymentMethod === 'split' ? 'Split payment' : '' });
+    await db.createPayment({ bill_id: bill.id || bill.offline_id, amount: total, method: paymentMethod, notes: paymentMethod === 'split' ? 'Split payment' : '' });
     window.lastBill = { ...bill, items: currentBill.items, customer: currentBill.customer };
     document.getElementById('print-bill-btn').style.display = 'block';
     document.getElementById('whatsapp-bill-btn').style.display = 'block';
@@ -222,7 +229,7 @@ async function printBill() {
     </style>
     </head><body>
     <div class="header">
-      <div class="logo">WAFFLE BILL POS</div>
+      <div class="logo">NARIUS By Abhinash</div>
       <div>Invoice #: ${window.lastBill.bill_number}</div>
       <div>Date: ${new Date(window.lastBill.created_at).toLocaleString()}</div>
     </div>
@@ -243,8 +250,8 @@ async function printBill() {
 async function shareWhatsApp() {
   if (!window.lastBill) return;
   const phone = window.lastBill.customer_phone || '';
-  const message = `*Waffle Bill POS*\nInvoice #: ${window.lastBill.bill_number}\nTotal: ₹${window.lastBill.total_amount}\nThank you for your business!`;
-  const whatsappUrl = phone ? `https://wa.me/${phone.replace(/[^0-9]/g, '')}?text=${encodeURIComponent(message)}` : `https://wa.me/?text=${encodeURIComponent(message)}`;
+  const message = '*NARIUS By Abhinash*\\nInvoice #: ' + window.lastBill.bill_number + '\\nTotal: ₹' + window.lastBill.total_amount + '\\nThank you for your business!';
+  const whatsappUrl = phone ? 'https://wa.me/' + phone.replace(/[^0-9]/g, '') + '?text=' + encodeURIComponent(message) : 'https://wa.me/?text=' + encodeURIComponent(message);
   window.open(whatsappUrl, '_blank');
 }
 
@@ -253,7 +260,7 @@ async function addNewCustomer() {
   const phone = prompt('Phone number (optional):') || '';
   const address = prompt('Address (optional):') || '';
   try {
-    const customer = await db.createCustomer({ user_id: currentUser.id, name, phone, address, total_purchases: 0, outstanding_balance: 0 });
+    const customer = await db.createCustomer({ name, phone, address, total_purchases: 0, outstanding_balance: 0 });
     customers.push(customer);
     currentBill.customer = customer;
     document.getElementById('customer-name').value = customer.name;
@@ -266,4 +273,3 @@ document.addEventListener('click', (e) => {
   document.getElementById('customer-suggestions')?.style?.setProperty?.('display', 'none');
   document.getElementById('product-suggestions')?.style?.setProperty?.('display', 'none');
 });
-}

@@ -2,14 +2,15 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Customers - Waffle Bill POS</title>
+  <title>Customers - NARIUS By Abhinash</title>
   <link rel="stylesheet" href="css/style.css"><link rel="stylesheet" href="css/dark-mode.css">
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
   <link rel="manifest" href="manifest.json"><meta name="theme-color" content="#F5D76E">
 </head>
 <body class="light-mode">
   <div class="app-wrapper">
     <nav class="top-nav">
-      <div class="nav-brand" onclick="location.href='dashboard.html'"><span class="logo">☼</span> WAFFLE BILL</div>
+      <div class="nav-brand" onclick="location.href='dashboard.html'"><span class="logo">N</span> NARIUS By Abhinash</div>
       <div class="nav-actions">
         <button class="btn btn-icon" id="theme-toggle"><span class="theme-icon">🌙</span></button>
         <div class="user-profile" id="user-profile"><span id="user-initial">U</span></div>
@@ -37,22 +38,17 @@
           <button class="btn btn-primary" onclick="addCustomer()">+ Add Customer</button>
         </header>
         <div class="card">
-          <div class="table-wrapper" id="customers-table-container">
-            <p class="empty-state">Loading customers...</p>
-          </div>
+          <div class="table-wrapper" id="customers-table-container"><p class="empty-state">Loading customers...</p></div>
         </div>
       </main>
     </div>
   </div>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="js/supabase-client.js"></script><script src="js/auth.js"></script><script src="js/db.js"></script>
+  <script src="js/supabase-client.js"></script><script src="js/login.js"></script><script src="js/db.js"></script>
   <script>
-    let currentUser = null;
     document.addEventListener('DOMContentLoaded', async () => {
-      const { data: { session } } = await supabase.auth.getSession();
-      if (!session) return;
-      currentUser = session.user;
-      document.getElementById('user-initial').textContent = session.user.email?.charAt(0).toUpperCase() || 'U';
+      const user = window.initProtectedPage ? window.initProtectedPage() : null;
+      if (!user) return;
       loadCustomers();
     });
     async function loadCustomers() {
@@ -73,11 +69,10 @@
       const phone = prompt('Phone (optional):') || '';
       const address = prompt('Address (optional):') || '';
       try {
-        await db.createCustomer({ user_id: currentUser.id, name, phone, address, total_purchases: 0, outstanding_balance: 0 });
+        await db.createCustomer({ name, phone, address, total_purchases: 0, outstanding_balance: 0 });
         loadCustomers();
       } catch(err) { alert('Error: ' + err.message); }
     }
-    document.getElementById('logout-btn')?.addEventListener('click', async () => { await signOut(); window.location.href='index.html'; });
   </script>
 </body>
 </html>

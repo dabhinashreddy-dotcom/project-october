@@ -1,28 +1,24 @@
 // ============================================================================
-// Dashboard Logic
+// NARIUS By Abhinash - Dashboard Logic
 // ============================================================================
 
 document.addEventListener('DOMContentLoaded', async () => {
-  const { data: { session } } = await supabase.auth.getSession();
-  if (!session) return;
-  const userId = session.user.id;
+  const user = window.initProtectedPage ? window.initProtectedPage() : null;
+  if (!user) return;
 
   try {
     const bills = await db.getBills();
     const customers = await db.getCustomers();
     const products = await db.getProducts();
 
-    // Stats
     const totalSales = bills.reduce((sum, b) => sum + (b.total_amount || 0), 0);
     document.getElementById('stat-bills').textContent = bills.length;
     document.getElementById('stat-customers').textContent = customers.length;
     document.querySelector('.stat-card:nth-child(1) h3').textContent = '₹' + totalSales.toFixed(2);
 
-    // Outstanding balance
     const outstanding = customers.reduce((sum, c) => sum + (c.outstanding_balance || 0), 0);
     document.getElementById('stat-outstanding').textContent = '₹' + outstanding.toFixed(2);
 
-    // Recent sales table
     const container = document.getElementById('recent-sales-container');
     if (bills.length === 0) {
       container.innerHTML = '<p class="empty-state">No sales yet. Start billing!</p>';

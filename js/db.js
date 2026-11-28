@@ -1,8 +1,8 @@
 // ============================================================================
-// Database Operations with Offline Support
+// NARIUS By Abhinash - Database Operations with Offline Support
 // ============================================================================
 
-const DB_NAME = 'WaffleBillDB';
+const DB_NAME = 'NARIUSBillDB';
 const DB_VERSION = 1;
 let db = null;
 
@@ -29,7 +29,6 @@ function isOnline() { return navigator.onLine; }
 
 function updateOfflineStatus() {
   const statusBtn = document.getElementById('offline-status');
-  const dot = statusBtn?.querySelector('.status-dot');
   if (statusBtn) {
     if (isOnline()) {
       statusBtn.textContent = 'Online';
@@ -44,6 +43,13 @@ function updateOfflineStatus() {
 }
 
 window.addEventListener('online', () => { updateOfflineStatus(); syncOfflineData(); });
+window.addEventListener('offline', updateOfflineStatus);
+
+function getCurrentUserId() {
+  const user = window.isLoggedIn ? window.isLoggedIn() : null;
+  return user ? user.id : null;
+}
+
 async function supabaseCall(fn) {
   try {
     const result = await fn();
@@ -58,14 +64,20 @@ async function supabaseCall(fn) {
 }
 
 async function getBills() {
-  const { data, error } = await supabase.from('bills').select('*').order('created_at', { ascending: false });
+  const userId = getCurrentUserId();
+  const { data, error } = await supabase
+    .from('bills')
+    .select('*')
+    .eq('user_id', userId)
+    .order('created_at', { ascending: false });
   if (error) throw error;
   return data || [];
 }
 
 async function createBill(billData) {
+  const userId = getCurrentUserId();
   const offlineId = 'offline_' + Date.now() + '_' + Math.random().toString(36).substr(2, 9);
-  const billToInsert = { ...billData, offline_id: offlineId, is_synced: isOnline() };
+  const billToInsert = { ...billData, user_id: userId, offline_id: offlineId, is_synced: isOnline() };
 
   if (!isOnline()) {
     await saveOffline('bills', billToInsert);
@@ -79,13 +91,14 @@ async function createBill(billData) {
 }
 
 async function updateBill(id, updates) {
+  const userId = getCurrentUserId();
   if (!isOnline()) {
     await saveOffline('bills', { ...updates, id, offline_id: id });
     await addToSyncQueue('update', 'bills', { ...updates, id }, id);
     return { ...updates, id };
   }
 
-  const { data, error } = await supabase.from('bills').update(updates).eq('id', id).select().single();
+  const { data, error } = await supabase.from('bills').update(updates).eq('id', id).eq('user_id', userId).select().single();
   if (error) throw error;
   return data;
 }
@@ -107,18 +120,25 @@ async function createBillItem(itemData) {
   if (error) throw error;
   return data;
 }
+
 async function getCustomers() {
-  const { data, error } = await supabase.from('customers').select('*').order('name');
+  const userId = getCurrentUserId();
+  const { data, error } = await supabase
+    .from('customers')
+    .select('*')
+    .eq('user_id', userId)
+    .order('name');
   if (error) throw error;
   return data || [];
 }
 
 async function searchCustomers(query, userId) {
   if (!query) return [];
+  const uid = userId || getCurrentUserId();
   const { data, error } = await supabase
     .from('customers')
     .select('*')
-    .eq('user_id', userId)
+    .eq('user_id', uid)
     .or(`name.ilike.%${query}%,phone.ilike.%${query}%`)
     .limit(10);
   if (error) throw error;
@@ -126,29 +146,37 @@ async function searchCustomers(query, userId) {
 }
 
 async function createCustomer(customerData) {
+  const userId = getCurrentUserId();
   if (!isOnline()) {
-    await saveOffline('customers', customerData);
-    await addToSyncQueue('insert', 'customers', customerData, customerData.offline_id || 'offline_' + Date.now());
-    return customerData;
+    await saveOffline('customers', { ...customerData, user_id: userId });
+    await addToSyncQueue('insert', 'customers', { ...customerData, user_id: userId }, 'offline_' + Date.now());
+    return { ...customerData, user_id: userId };
   }
 
-  const { data, error } = await supabase.from('customers').insert(customerData).select().single();
+  const { data, error } = await supabase.from('customers').insert({ ...customerData, user_id: userId }).select().single();
   if (error) throw error;
   return data;
 }
 
 async function getProducts() {
-  const { data, error } = await supabase.from('products').select('*').eq('is_active', true).order('name');
+  const userId = getCurrentUserId();
+  const { data, error } = await supabase
+    .from('products')
+    .select('*')
+    .eq('user_id', userId)
+    .eq('is_active', true)
+    .order('name');
   if (error) throw error;
   return data || [];
 }
 
 async function searchProducts(query, userId) {
   if (!query) return [];
+  const uid = userId || getCurrentUserId();
   const { data, error } = await supabase
     .from('products')
     .select('*')
-    .eq('user_id', userId)
+    .eq('user_id', uid)
     .eq('is_active', true)
     .or(`name.ilike.%${query}%,barcode.ilike.%${query}%,sku.ilike.%${query}%`)
     .limit(10);
@@ -157,25 +185,27 @@ async function searchProducts(query, userId) {
 }
 
 async function createProduct(productData) {
+  const userId = getCurrentUserId();
   if (!isOnline()) {
-    await saveOffline('products', productData);
-    await addToSyncQueue('insert', 'products', productData, productData.offline_id || 'offline_' + Date.now());
-    return productData;
+    await saveOffline('products', { ...productData, user_id: userId });
+    await addToSyncQueue('insert', 'products', { ...productData, user_id: userId }, 'offline_' + Date.now());
+    return { ...productData, user_id: userId };
   }
 
-  const { data, error } = await supabase.from('products').insert(productData).select().single();
+  const { data, error } = await supabase.from('products').insert({ ...productData, user_id: userId }).select().single();
   if (error) throw error;
   return data;
 }
 
 async function createPayment(paymentData) {
+  const userId = getCurrentUserId();
   if (!isOnline()) {
-    await saveOffline('payments', paymentData);
-    await addToSyncQueue('insert', 'payments', paymentData, paymentData.offline_id || 'offline_' + Date.now());
-    return paymentData;
+    await saveOffline('payments', { ...paymentData, user_id: userId });
+    await addToSyncQueue('insert', 'payments', { ...paymentData, user_id: userId }, 'offline_' + Date.now());
+    return { ...paymentData, user_id: userId };
   }
 
-  const { data, error } = await supabase.from('payments').insert(paymentData).select().single();
+  const { data, error } = await supabase.from('payments').insert({ ...paymentData, user_id: userId }).select().single();
   if (error) throw error;
   return data;
 }
@@ -185,32 +215,45 @@ async function getPaymentsForBill(billId) {
   if (error) throw error;
   return data || [];
 }
+
 async function getExpenses() {
-  const { data, error } = await supabase.from('expenses').select('*').order('expense_date', { ascending: false });
+  const userId = getCurrentUserId();
+  const { data, error } = await supabase
+    .from('expenses')
+    .select('*')
+    .eq('user_id', userId)
+    .order('expense_date', { ascending: false });
   if (error) throw error;
   return data || [];
 }
 
 async function createExpense(expenseData) {
+  const userId = getCurrentUserId();
   if (!isOnline()) {
-    await saveOffline('expenses', expenseData);
-    await addToSyncQueue('insert', 'expenses', expenseData, expenseData.offline_id || 'offline_' + Date.now());
-    return expenseData;
+    await saveOffline('expenses', { ...expenseData, user_id: userId });
+    await addToSyncQueue('insert', 'expenses', { ...expenseData, user_id: userId }, 'offline_' + Date.now());
+    return { ...expenseData, user_id: userId };
   }
 
-  const { data, error } = await supabase.from('expenses').insert(expenseData).select().single();
+  const { data, error } = await supabase.from('expenses').insert({ ...expenseData, user_id: userId }).select().single();
   if (error) throw error;
   return data;
 }
 
 async function getBusinessProfile(userId) {
-  const { data, error } = await supabase.from('business_profiles').select('*').eq('user_id', userId).single();
+  const uid = userId || getCurrentUserId();
+  const { data, error } = await supabase.from('business_profiles').select('*').eq('user_id', uid).single();
   if (error && error.code !== 'PGRST116') throw error;
   return data;
 }
 
 async function saveBusinessProfile(profileData) {
-  const { data, error } = await supabase.from('business_profiles').upsert(profileData).select().single();
+  const userId = getCurrentUserId();
+  const { data, error } = await supabase
+    .from('business_profiles')
+    .upsert({ ...profileData, user_id: userId })
+    .select()
+    .single();
   if (error) throw error;
   return data;
 }
@@ -264,6 +307,6 @@ window.db = {
   createPayment, getPaymentsForBill,
   getExpenses, createExpense,
   getBusinessProfile, saveBusinessProfile,
-  syncOfflineData, saveOffline, addToSyncQueue
+  syncOfflineData, saveOffline, addToSyncQueue,
+  getCurrentUserId
 };
-window.addEventListener('offline', updateOfflineStatus);

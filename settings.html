@@ -2,14 +2,15 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Settings - Waffle Bill POS</title>
+  <title>Settings - NARIUS By Abhinash</title>
   <link rel="stylesheet" href="css/style.css"><link rel="stylesheet" href="css/dark-mode.css">
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
   <link rel="manifest" href="manifest.json"><meta name="theme-color" content="#F5D76E">
 </head>
 <body class="light-mode">
   <div class="app-wrapper">
     <nav class="top-nav">
-      <div class="nav-brand" onclick="location.href='dashboard.html'"><span class="logo">☼</span> WAFFLE BILL</div>
+      <div class="nav-brand" onclick="location.href='dashboard.html'"><span class="logo">N</span> NARIUS By Abhinash</div>
       <div class="nav-actions">
         <button class="btn btn-icon" id="theme-toggle"><span class="theme-icon">🌙</span></button>
         <div class="user-profile" id="user-profile"><span id="user-initial">U</span></div>
@@ -56,7 +57,7 @@
     </div>
   </div>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="js/supabase-client.js"></script><script src="js/auth.js"></script>
+  <script src="js/supabase-client.js"></script><script src="js/login.js"></script>
   <script>
     function toggleTheme() {
       document.body.classList.toggle('dark-mode');
@@ -65,9 +66,10 @@
       localStorage.setItem('theme', isDark ? 'dark' : 'light');
     }
     document.addEventListener('DOMContentLoaded', () => {
+      const user = window.initProtectedPage ? window.initProtectedPage() : null;
+      if (!user) return;
       const saved = localStorage.getItem('theme');
       if (saved === 'dark') { document.body.classList.add('dark-mode'); document.getElementById('current-theme').textContent = 'Dark Mode'; }
-      document.getElementById('user-initial').textContent = 'U';
       document.getElementById('theme-toggle')?.addEventListener('click', toggleTheme);
     });
     function saveSettings() {
@@ -79,7 +81,6 @@
       localStorage.setItem('app_tax_rate', taxRate);
       alert('Settings saved!');
     }
-    document.getElementById('logout-btn')?.addEventListener('click', async () => { await signOut(); window.location.href='index.html'; });
   </script>
 </body>
 </html>

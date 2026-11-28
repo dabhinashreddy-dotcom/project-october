@@ -1,8 +1,8 @@
 // ============================================================================
-// Service Worker - Offline Caching
+// NARIUS By Abhinash - Service Worker - Offline Caching
 // ============================================================================
 
-const CACHE_NAME = 'waffle-bill-v1';
+const CACHE_NAME = 'narius-bill-v1';
 const ASSETS = [
   './',
   './index.html',
@@ -12,33 +12,25 @@ const ASSETS = [
   './css/dark-mode.css',
   './css/billing.css',
   './js/supabase-client.js',
-  './js/auth.js',
-  './js/db.js',
-  './js/billing.js',
-  './manifest.json'
+  './js/login.js',
+  'js/db.js',
+  'js/billing.js',
+  './manifest.json',
+  './favicon.svg'
 ];
 
-// Install - cache assets
 self.addEventListener('install', (e) => {
-  e.waitUntil(
-    caches.open(CACHE_NAME).then(cache => cache.addAll(ASSETS))
-  );
+  e.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll(ASSETS)));
 });
 
-// Activate - clean old caches
 self.addEventListener('activate', (e) => {
-  e.waitUntil(
-    caches.keys().then(keys =>
-      Promise.all(keys.filter(k => k !== CACHE_NAME).map(k => caches.delete(k)))
-    )
-  );
+  e.waitUntil(caches.keys().then(keys =>
+    Promise.all(keys.filter(k => k !== CACHE_NAME).map(k => caches.delete(k)))
+  ));
 });
 
-// Fetch - serve from cache, fallback to network
 self.addEventListener('fetch', (e) => {
   e.respondWith(
-    caches.match(e.request).then(cached => {
-      return cached || fetch(e.request).catch(() => cached);
-    })
+    caches.match(e.request).then(cached => cached || fetch(e.request).catch(() => cached))
   );
 });

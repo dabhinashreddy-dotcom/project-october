@@ -3,9 +3,10 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Dashboard - Waffle Bill POS</title>
+  <title>Dashboard - NARIUS By Abhinash</title>
   <link rel="stylesheet" href="css/style.css">
   <link rel="stylesheet" href="css/dark-mode.css">
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
   <link rel="manifest" href="manifest.json">
   <meta name="theme-color" content="#F5D76E">
 </head>
@@ -13,7 +14,7 @@
   <div class="app-wrapper">
     <nav class="top-nav">
       <div class="nav-brand" onclick="location.href='dashboard.html'">
-        <span class="logo">☼</span> WAFFLE BILL
+        <span class="logo">N</span> NARIUS By Abhinash
       </div>
       <div class="nav-actions">
         <button class="btn btn-icon" id="theme-toggle" title="Toggle Dark Mode">
@@ -56,31 +57,19 @@
         <div class="stats-grid">
           <div class="stat-card">
             <div class="stat-icon">💰</div>
-            <div class="stat-info">
-              <h3>₹0</h3>
-              <span>Total Sales</span>
-            </div>
+            <div class="stat-info"><h3>₹0</h3><span>Total Sales</span></div>
           </div>
           <div class="stat-card">
             <div class="stat-icon">🧾</div>
-            <div class="stat-info">
-              <h3 id="stat-bills">0</h3>
-              <span>Total Bills</span>
-            </div>
+            <div class="stat-info"><h3 id="stat-bills">0</h3><span>Total Bills</span></div>
           </div>
           <div class="stat-card">
             <div class="stat-icon">👥</div>
-            <div class="stat-info">
-              <h3 id="stat-customers">0</h3>
-              <span>Customers</span>
-            </div>
+            <div class="stat-info"><h3 id="stat-customers">0</h3><span>Customers</span></div>
           </div>
           <div class="stat-card">
             <div class="stat-icon">⚠️</div>
-            <div class="stat-info">
-              <h3 id="stat-outstanding">₹0</h3>
-              <span>Outstanding</span>
-            </div>
+            <div class="stat-info"><h3 id="stat-outstanding">₹0</h3><span>Outstanding</span></div>
           </div>
         </div>
 
@@ -106,7 +95,7 @@
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="js/supabase-client.js"></script>
-  <script src="js/auth.js"></script>
+  <script src="js/login.js"></script>
   <script src="js/dashboard.js"></script>
 </body>
 </html>
