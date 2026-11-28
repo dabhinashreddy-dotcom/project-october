@@ -24,6 +24,17 @@ insert into users (username, password_hash, role) values
 on conflict (username) do nothing;
 
 -- ============================================================================
+-- LOGIN ATTEMPTS (for rate limiting and lockout tracking)
+-- ============================================================================
+create table if not exists login_attempts (
+  id uuid default gen_random_uuid() primary key,
+  username text not null,
+  attempt_count integer default 1,
+  locked_until timestamptz,
+  created_at timestamptz default now()
+);
+
+-- ============================================================================
 -- BUSINESS PROFILE
 -- ============================================================================
 create table if not exists business_profiles (
@@ -187,7 +198,7 @@ create table if not exists offline_sync_queue (
 );
 
 -- ============================================================================
--- INDEXES for performance (safe to re-create)
+-- INDEXES for performance
 -- ============================================================================
 create index if not exists idx_bills_user_id on bills(user_id);
 create index if not exists idx_bills_bill_number on bills(bill_number);
@@ -202,38 +213,63 @@ create index if not exists idx_offline_sync_user on offline_sync_queue(user_id);
 create index if not exists idx_users_username on users(username);
 
 -- ============================================================================
--- DISABLE ROW LEVEL SECURITY
--- Simple ID/password login - RLS disabled, access handled at app level
+-- ROW LEVEL SECURITY (RLS)
+-- Proper policies for multi-tenant data isolation
 -- ============================================================================
-alter table users disable row level security;
-alter table business_profiles disable row level security;
-alter table customers disable row level security;
-alter table products disable row level security;
-alter table bills disable row level security;
-alter table bill_items disable row level security;
-alter table payments disable row level security;
-alter table expenses disable row level security;
-alter table audit_logs disable row level security;
-alter table offline_sync_queue disable row level security;
+alter table users enable row level security;
+alter table business_profiles enable row level security;
+alter table customers enable row level security;
+alter table products enable row level security;
+alter table bills enable row level security;
+alter table bill_items enable row level security;
+alter table payments enable row level security;
+alter table expenses enable row level security;
+alter table audit_logs enable row level security;
+alter table offline_sync_queue enable row level security;
+alter table login_attempts enable row level security;
 
 -- ============================================================================
--- DROP OLD POLICIES that reference auth.uid() (safe if they don't exist)
+-- RLS POLICIES (users can only access their own data)
 -- ============================================================================
-drop policy if exists "Users can view own record" on users;
-drop policy if exists "Users can update own record" on users;
-drop policy if exists "Users can insert own record" on users;
-drop policy if exists "Users can manage own business profile" on business_profiles;
-drop policy if exists "Users can manage own customers" on customers;
-drop policy if exists "Users can manage own products" on products;
-drop policy if exists "Users can manage own bills" on bills;
-drop policy if exists "Users can manage own bill items" on bill_items;
-drop policy if exists "Users can manage own payments" on payments;
-drop policy if exists "Users can manage own expenses" on expenses;
-drop policy if exists "Users can read own audit logs" on audit_logs;
-drop policy if exists "Users can manage own sync queue" on offline_sync_queue;
+-- Users: can manage their own record
+create policy "Users can manage own record" on users for all using (auth.uid() = id);
+
+-- Business profiles: users can manage their own
+create policy "Users can manage own business profile" on business_profiles for all using (auth.uid() = user_id);
+
+-- Customers: users can manage their own customers
+create policy "Users can manage own customers" on customers for all using (auth.uid() = user_id);
+
+-- Products: users can manage their own products
+create policy "Users can manage own products" on products for all using (auth.uid() = user_id);
+
+-- Bills: users can manage their own bills
+create policy "Users can manage own bills" on bills for all using (auth.uid() = user_id);
+
+-- Bill items: users can manage items on their own bills
+create policy "Users can manage own bill items" on bill_items for all using (
+  exists (select 1 from bills where bills.id = bill_items.bill_id and bills.user_id = auth.uid())
+);
+
+-- Payments: users can manage payments on their own bills
+create policy "Users can manage own payments" on payments for all using (
+  exists (select 1 from bills where bills.id = payments.bill_id and bills.user_id = auth.uid())
+);
+
+-- Expenses: users can manage their own expenses
+create policy "Users can manage own expenses" on expenses for all using (auth.uid() = user_id);
+
+-- Audit logs: users can read their own logs
+create policy "Users can read own audit logs" on audit_logs for select using (auth.uid() = user_id);
+
+-- Login attempts: admins can manage all, regular users can only read
+create policy "Admins can manage login attempts" on login_attempts for all using (
+  exists (select 1 from users where users.username = current_setting('app.username')::text and users.role = 'admin')
+);
+create policy "Users can read own login attempts" on login_attempts for select using (auth.uid() = id);
 
 -- ============================================================================
--- TRIGGERS for updated_at (drop and recreate to avoid duplicates)
+-- TRIGGERS for updated_at
 -- ============================================================================
 drop trigger if exists update_users_updated_at on users;
 drop trigger if exists update_business_profiles_updated_at on business_profiles;
