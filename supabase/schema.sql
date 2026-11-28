@@ -1,11 +1,16 @@
 -- ============================================================================
 -- NARIUS By Abhinash - Supabase Database Schema
 -- Simple ID/Password Authentication (No Supabase Auth)
+-- Safe to run multiple times (IF NOT EXISTS)
 -- Run this in your Supabase SQL Editor: https://app.supabase.com/project/_/sql
 -- ============================================================================
+
 create extension if not exists "pgcrypto";
 
-create table users (
+-- ============================================================================
+-- USERS (Simple ID/Password authentication - replaces Supabase Auth)
+-- ============================================================================
+create table if not exists users (
   id uuid default gen_random_uuid() primary key,
   username text unique not null,
   password_hash text not null,
@@ -18,7 +23,10 @@ insert into users (username, password_hash, role) values
   ('admin', '$2a$10$K7.L1FjG8QwZ5eR6tY8uOeP4qW2rT1aS3dF5gH6jK7lM8nO9pQ0rS', 'owner')
 on conflict (username) do nothing;
 
-create table business_profiles (
+-- ============================================================================
+-- BUSINESS PROFILE
+-- ============================================================================
+create table if not exists business_profiles (
   id uuid default gen_random_uuid() primary key,
   user_id uuid references users(id) on delete cascade not null,
   business_name text not null default 'NARIUS By Abhinash',
@@ -36,7 +44,10 @@ create table business_profiles (
   updated_at timestamptz default now()
 );
 
-create table customers (
+-- ============================================================================
+-- CUSTOMERS
+-- ============================================================================
+create table if not exists customers (
   id uuid default gen_random_uuid() primary key,
   user_id uuid references users(id) on delete cascade not null,
   name text not null,
@@ -49,7 +60,10 @@ create table customers (
   updated_at timestamptz default now()
 );
 
-create table products (
+-- ============================================================================
+-- PRODUCTS / INVENTORY
+-- ============================================================================
+create table if not exists products (
   id uuid default gen_random_uuid() primary key,
   user_id uuid references users(id) on delete cascade not null,
   name text not null,
@@ -68,7 +82,10 @@ create table products (
   updated_at timestamptz default now()
 );
 
-create table bills (
+-- ============================================================================
+-- BILLS / INVOICES
+-- ============================================================================
+create table if not exists bills (
   id uuid default gen_random_uuid() primary key,
   user_id uuid references users(id) on delete cascade not null,
   customer_id uuid references customers(id) on delete set null,
@@ -93,7 +110,10 @@ create table bills (
   unique(user_id, bill_number)
 );
 
-create table bill_items (
+-- ============================================================================
+-- BILL ITEMS (line items)
+-- ============================================================================
+create table if not exists bill_items (
   id uuid default gen_random_uuid() primary key,
   bill_id uuid references bills(id) on delete cascade not null,
   product_id uuid references products(id) on delete set null,
@@ -110,7 +130,10 @@ create table bill_items (
   created_at timestamptz default now()
 );
 
-create table payments (
+-- ============================================================================
+-- PAYMENTS (detailed payment records)
+-- ============================================================================
+create table if not exists payments (
   id uuid default gen_random_uuid() primary key,
   user_id uuid references users(id) on delete cascade not null,
   bill_id uuid references bills(id) on delete cascade not null,
@@ -123,7 +146,10 @@ create table payments (
   created_at timestamptz default now()
 );
 
-create table expenses (
+-- ============================================================================
+-- EXPENSES
+-- ============================================================================
+create table if not exists expenses (
   id uuid default gen_random_uuid() primary key,
   user_id uuid references users(id) on delete cascade not null,
   category text not null,
@@ -133,7 +159,10 @@ create table expenses (
   created_at timestamptz default now()
 );
 
-create table audit_logs (
+-- ============================================================================
+-- AUDIT LOGS
+-- ============================================================================
+create table if not exists audit_logs (
   id uuid default gen_random_uuid() primary key,
   user_id uuid references users(id) on delete set null,
   action text not null,
@@ -144,7 +173,10 @@ create table audit_logs (
   created_at timestamptz default now()
 );
 
-create table offline_sync_queue (
+-- ============================================================================
+-- OFFLINE SYNC QUEUE
+-- ============================================================================
+create table if not exists offline_sync_queue (
   id uuid default gen_random_uuid() primary key,
   user_id uuid references users(id) on delete cascade not null,
   operation text not null,
@@ -154,45 +186,60 @@ create table offline_sync_queue (
   created_at timestamptz default now()
 );
 
-create index idx_bills_user_id on bills(user_id);
-create index idx_bills_bill_number on bills(bill_number);
-create index idx_bills_customer_id on bills(customer_id);
-create index idx_bills_created_at on bills(created_at);
-create index idx_bill_items_bill_id on bill_items(bill_id);
-create index idx_payments_bill_id on payments(bill_id);
-create index idx_customers_user_id on customers(user_id);
-create index idx_products_user_id on products(user_id);
-create index idx_expenses_user_id on expenses(user_id);
-create index idx_offline_sync_user on offline_sync_queue(user_id);
-create index idx_users_username on users(username);
+-- ============================================================================
+-- INDEXES for performance (safe to re-create)
+-- ============================================================================
+create index if not exists idx_bills_user_id on bills(user_id);
+create index if not exists idx_bills_bill_number on bills(bill_number);
+create index if not exists idx_bills_customer_id on bills(customer_id);
+create index if not exists idx_bills_created_at on bills(created_at);
+create index if not exists idx_bill_items_bill_id on bill_items(bill_id);
+create index if not exists idx_payments_bill_id on payments(bill_id);
+create index if not exists idx_customers_user_id on customers(user_id);
+create index if not exists idx_products_user_id on products(user_id);
+create index if not exists idx_expenses_user_id on expenses(user_id);
+create index if not exists idx_offline_sync_user on offline_sync_queue(user_id);
+create index if not exists idx_users_username on users(username);
 
-alter table users enable row level security;
-alter table business_profiles enable row level security;
-alter table customers enable row level security;
-alter table products enable row level security;
-alter table bills enable row level security;
-alter table bill_items enable row level security;
-alter table payments enable row level security;
-alter table expenses enable row level security;
-alter table audit_logs enable row level security;
-alter table offline_sync_queue enable row level security;
+-- ============================================================================
+-- DISABLE ROW LEVEL SECURITY
+-- Simple ID/password login - RLS disabled, access handled at app level
+-- ============================================================================
+alter table users disable row level security;
+alter table business_profiles disable row level security;
+alter table customers disable row level security;
+alter table products disable row level security;
+alter table bills disable row level security;
+alter table bill_items disable row level security;
+alter table payments disable row level security;
+alter table expenses disable row level security;
+alter table audit_logs disable row level security;
+alter table offline_sync_queue disable row level security;
 
-create policy "Users can view own record" on users for select using (auth.uid() = id);
-create policy "Users can update own record" on users for update using (auth.uid() = id);
-create policy "Users can insert own record" on users for insert with check (auth.uid() = id);
-create policy "Users can manage own business profile" on business_profiles for all using (auth.uid() = user_id);
-create policy "Users can manage own customers" on customers for all using (auth.uid() = user_id);
-create policy "Users can manage own products" on products for all using (auth.uid() = user_id);
-create policy "Users can manage own bills" on bills for all using (auth.uid() = user_id);
-create policy "Users can manage own bill items" on bill_items for all using (
-  exists (select 1 from bills where bills.id = bill_items.bill_id and bills.user_id = auth.uid())
-);
-create policy "Users can manage own payments" on payments for all using (
-  exists (select 1 from bills where bills.id = payments.bill_id and bills.user_id = auth.uid())
-);
-create policy "Users can manage own expenses" on expenses for all using (auth.uid() = user_id);
-create policy "Users can read own audit logs" on audit_logs for select using (auth.uid() = user_id);
-create policy "Users can manage own sync queue" on offline_sync_queue for all using (auth.uid() = user_id);
+-- ============================================================================
+-- DROP OLD POLICIES that reference auth.uid() (safe if they don't exist)
+-- ============================================================================
+drop policy if exists "Users can view own record" on users;
+drop policy if exists "Users can update own record" on users;
+drop policy if exists "Users can insert own record" on users;
+drop policy if exists "Users can manage own business profile" on business_profiles;
+drop policy if exists "Users can manage own customers" on customers;
+drop policy if exists "Users can manage own products" on products;
+drop policy if exists "Users can manage own bills" on bills;
+drop policy if exists "Users can manage own bill items" on bill_items;
+drop policy if exists "Users can manage own payments" on payments;
+drop policy if exists "Users can manage own expenses" on expenses;
+drop policy if exists "Users can read own audit logs" on audit_logs;
+drop policy if exists "Users can manage own sync queue" on offline_sync_queue;
+
+-- ============================================================================
+-- TRIGGERS for updated_at (drop and recreate to avoid duplicates)
+-- ============================================================================
+drop trigger if exists update_users_updated_at on users;
+drop trigger if exists update_business_profiles_updated_at on business_profiles;
+drop trigger if exists update_customers_updated_at on customers;
+drop trigger if exists update_products_updated_at on products;
+drop trigger if exists update_bills_updated_at on bills;
 
 create or replace function update_updated_at_column()
 returns trigger as $$
@@ -207,31 +254,3 @@ create trigger update_business_profiles_updated_at before update on business_pro
 create trigger update_customers_updated_at before update on customers for each row execute function update_updated_at_column();
 create trigger update_products_updated_at before update on products for each row execute function update_updated_at_column();
 create trigger update_bills_updated_at before update on bills for each row execute function update_updated_at_column();
-
--- Disable RLS since we use simple ID/password login (not Supabase Auth)
--- auth.uid() returns null without Supabase Auth, so RLS policies would block all queries
--- Access control is handled at the application level via the login system
-alter table users disable row level security;
-alter table business_profiles disable row level security;
-alter table customers disable row level security;
-alter table products disable row level security;
-alter table bills disable row level security;
-alter table bill_items disable row level security;
-alter table payments disable row level security;
-alter table expenses disable row level security;
-alter table audit_logs disable row level security;
-alter table offline_sync_queue disable row level security;
-
--- Drop existing policies that reference auth.uid()
-drop policy if exists "Users can view own record" on users;
-drop policy if exists "Users can update own record" on users;
-drop policy if exists "Users can insert own record" on users;
-drop policy if exists "Users can manage own business profile" on business_profiles;
-drop policy if exists "Users can manage own customers" on customers;
-drop policy if exists "Users can manage own products" on products;
-drop policy if exists "Users can manage own bills" on bills;
-drop policy if exists "Users can manage own bill items" on bill_items;
-drop policy if exists "Users can manage own payments" on payments;
-drop policy if exists "Users can manage own expenses" on expenses;
-drop policy if exists "Users can read own audit logs" on audit_logs;
-drop policy if exists "Users can manage own sync queue" on offline_sync_queue;
