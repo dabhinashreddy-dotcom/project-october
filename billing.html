@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>New Billing - Waffle Bill POS</title>
+  <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/dark-mode.css">
+  <link rel="stylesheet" href="css/billing.css">
+  <link rel="manifest" href="manifest.json">
+  <meta name="theme-color" content="#F5D76E">
+</head>
+<body class="light-mode">
+  <div class="app-wrapper">
+    <nav class="top-nav">
+      <div class="nav-brand" onclick="location.href='dashboard.html'">
+        <span class="logo">☼</span> WAFFLE BILL
+      </div>
+      <div class="nav-actions">
+        <button class="btn btn-icon" id="theme-toggle" title="Toggle Dark Mode">
+          <span class="theme-icon">🌙</span>
+        </button>
+        <div class="user-profile" id="user-profile">
+          <span id="user-initial">U</span>
+        </div>
+      </div>
+    </nav>
+    <div class="app-body billing-layout">
+      <aside class="sidebar">
+        <ul class="nav-menu">
+          <li><a href="dashboard.html" class="nav-link"><span>📊</span> Dashboard</a></li>
+          <li><a href="billing.html" class="nav-link active"><span>🧾</span> New Billing</a></li>
+          <li><a href="sales.html" class="nav-link"><span>📜</span> Sales History</a></li>
+          <li><a href="customers.html" class="nav-link"><span>👥</span> Customers</a></li>
+          <li><a href="products.html" class="nav-link"><span>📦</span> Products</a></li>
+          <li><a href="inventory.html" class="nav-link"><span>📋</span> Inventory</a></li>
+          <li><a href="expenses.html" class="nav-link"><span>💸</span> Expenses</a></li>
+          <li><a href="analytics.html" class="nav-link"><span>📈</span> Analytics</a></li>
+          <li><a href="backup.html" class="nav-link"><span>💾</span> Backup</a></li>
+          <li><a href="settings.html" class="nav-link"><span>⚙️</span> Settings</a></li>
+        </ul>
+        <div class="sidebar-footer">
+          <button class="btn btn-outline btn-full" id="logout-btn">Sign Out</button>
+        </div>
+      </aside>
+
+      <main class="main-content billing-main">
+        <header class="page-header">
+          <h1>New Bill</h1>
+          <button class="btn btn-outline" id="offline-status" title="Offline Mode">
+            <span class="status-dot"></span> Online
+          </button>
+        <div class="billing-grid">
+          <div class="billing-panel customer-panel">
+            <h3>Customer</h3>
+            <div class="form-group">
+              <input type="text" id="customer-search" placeholder="Search customer by name or phone...">
+              <div id="customer-suggestions" class="suggestions-list"></div>
+            </div>
+            <div class="form-group">
+              <input type="text" id="customer-name" placeholder="Customer name (walk-in OK)">
+            </div>
+            <div class="form-group">
+              <input type="tel" id="customer-phone" placeholder="Phone number">
+            </div>
+            <button class="btn btn-outline btn-full" id="add-customer-btn">+ Add New Customer</button>
+
+            <h3>Products</h3>
+            <div class="form-group">
+              <input type="text" id="product-search" placeholder="Search products or scan barcode...">
+              <div id="product-suggestions" class="suggestions-list"></div>
+            </div>
+            <div class="item-entry-row">
+              <input type="number" id="item-qty" placeholder="Qty" min="1" value="1">
+              <input type="text" id="item-discount" placeholder="Discount">
+              <button class="btn btn-primary" id="add-item-btn">Add Item</button>
+            </div>
+            <div class="keyboard-hints">
+              <kbd>F</kbd> Find Product &nbsp; <kbd>C</kbd> Customer &nbsp; <kbd>Enter</kbd> Add &nbsp; <kbd>B</kbd> Bill
+            </div>
+          <div class="billing-panel items-panel">
+            <h3>Bill Items</h3>
+            <div class="table-wrapper">
+              <table id="bill-items-table">
+                <thead>
+                  <tr>
+                    <th>Product</th>
+                    <th>Qty</th>
+                    <th>Price</th>
+                    <th>Disc</th>
+                    <th>Tax</th>
+                    <th>Total</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody id="bill-items-tbody"></tbody>
+              </table>
+            </div>
+            <div id="empty-items" class="empty-state">No items added yet</div>
+          </div>
+
+          <div class="billing-panel totals-panel">
+            <h3>Amount</h3>
+            <div class="amount-breakdown">
+              <div class="amount-row"><span>Subtotal:</span><span id="amt-subtotal">₹0</span></div>
+              <div class="amount-row"><span>Discount:</span><span id="amt-discount">₹0</span></div>
+              <div class="amount-row"><span>GST (18%):</span><span id="amt-tax">₹0</span></div>
+              <div class="amount-row total"><span>Total:</span><span id="amt-total">₹0</span></div>
+            </div>
+
+            <h3>Payment</h3>
+            <div class="payment-methods">
+              <label class="payment-option">
+                <input type="radio" name="payment-method" value="cash" checked> Cash
+              </label>
+              <label class="payment-option">
+                <input type="radio" name="payment-method" value="upi"> UPI / Online
+              </label>
+              <label class="payment-option">
+                <input type="radio" name="payment-method" value="card"> Card
+              </label>
+              <label class="payment-option">
+                <input type="radio" name="payment-method" value="credit"> Credit / Udhar
+              </label>
+              <label class="payment-option">
+                <input type="radio" name="payment-method" value="split"> Split Payment
+              </label>
+            </div>
+
+            <div id="split-payment-section" style="display:none;">
+              <div class="form-group">
+                <input type="number" id="split-cash" placeholder="Cash ₹">
+              </div>
+              <div class="form-group">
+                <input type="number" id="split-upi" placeholder="UPI ₹">
+              </div>
+              <div class="form-group">
+                <input type="number" id="split-card" placeholder="Card ₹">
+              </div>
+              <div class="form-group">
+                <input type="number" id="split-credit" placeholder="Credit ₹">
+              </div>
+            </div>
+
+            <div class="form-group">
+              <textarea id="bill-notes" rows="2" placeholder="Notes for customer..."></textarea>
+            </div>
+
+            <button class="btn btn-primary btn-full btn-large" id="generate-bill-btn">Generate Bill</button>
+            <button class="btn btn-outline btn-full" id="print-bill-btn" style="display:none;">Print Receipt</button>
+            <button class="btn btn-outline btn-full" id="whatsapp-bill-btn" style="display:none;">Share WhatsApp</button>
+          </div>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <script src="js/supabase-client.js"></script>
+  <script src="js/auth.js"></script>
+  <script src="js/db.js"></script>
+  <script src="js/billing.js"></script>
+  <script src="js/pdf-generator.js"></script>
+  <script src="js/whatsapp.js"></script>
+  <script src="js/offline.js"></script>
+</body>
+</html>
+        </header>

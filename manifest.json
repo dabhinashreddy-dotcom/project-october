@@ -1,0 +1,13 @@
+{
+  "name": "Waffle Bill POS",
+  "short_name": "Waffle Bill",
+  "description": "Professional Billing & POS Software",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#F5D76E",
+  "theme_color": "#F5D76E",
+  "orientation": "portrait",
+  "icons": [
+    { "src": "manifest.json", "sizes": "any", "type": "image/jpg", "purpose": "any" }
+  ]
+}

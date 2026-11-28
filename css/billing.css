@@ -1,0 +1,51 @@
+/* Billing-specific enhancements */
+#bill-items-table th:nth-child(2),
+#bill-items-table td:nth-child(2),
+#bill-items-table th:nth-child(3),
+#bill-items-table td:nth-child(3),
+#bill-items-table th:nth-child(4),
+#bill-items-table td:nth-child(4),
+#bill-items-table th:nth-child(5),
+#bill-items-table td:nth-child(5),
+#bill-items-table th:nth-child(6),
+#bill-items-table td:nth-child(6) {
+  text-align: right;
+}
+
+.payment-methods {
+  padding: 1rem 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.payment-option {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  cursor: pointer;
+  padding: 0.5rem;
+  border-radius: var(--radius-sm);
+  transition: var(--transition);
+}
+
+.payment-option:hover {
+  background: var(--primary-light);
+}
+
+.payment-option input[type="radio"] {
+  accent-color: var(--primary);
+  width: 18px;
+  height: 18px;
+}
+
+/* Print styles */
+@media print {
+  .app-wrapper, .sidebar, .top-nav, .btn, #offline-status, #add-customer-btn, #whatsapp-bill-btn, #print-bill-btn {
+    display: none !important;
+  }
+  .billing-main { padding: 0; background: white; }
+  .billing-grid { display: block; height: auto; }
+  .billing-panel { border: none; box-shadow: none; margin-bottom: 1rem; }
+  body { background: white; -webkit-print-color-adjust: exact; }
+}

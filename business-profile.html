@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Business Profile - Waffle Bill POS</title>
+  <link rel="stylesheet" href="css/style.css"><link rel="stylesheet" href="css/dark-mode.css">
+  <link rel="manifest" href="manifest.json"><meta name="theme-color" content="#F5D76E">
+</head>
+<body class="light-mode">
+  <div class="app-wrapper">
+    <nav class="top-nav">
+      <div class="nav-brand" onclick="location.href='dashboard.html'"><span class="logo">☼</span> WAFFLE BILL</div>
+      <div class="nav-actions">
+        <button class="btn btn-icon" id="theme-toggle"><span class="theme-icon">🌙</span></button>
+        <div class="user-profile" id="user-profile"><span id="user-initial">U</span></div>
+      </div>
+    </nav>
+    <div class="app-body">
+      <aside class="sidebar">
+        <ul class="nav-menu">
+          <li><a href="dashboard.html" class="nav-link"><span>📊</span> Dashboard</a></li>
+          <li><a href="billing.html" class="nav-link"><span>🧾</span> New Billing</a></li>
+          <li><a href="sales.html" class="nav-link"><span>📜</span> Sales History</a></li>
+          <li><a href="customers.html" class="nav-link"><span>👥</span> Customers</a></li>
+          <li><a href="products.html" class="nav-link"><span>📦</span> Products</a></li>
+          <li><a href="inventory.html" class="nav-link"><span>📋</span> Inventory</a></li>
+          <li><a href="expenses.html" class="nav-link"><span>💸</span> Expenses</a></li>
+          <li><a href="analytics.html" class="nav-link"><span>📈</span> Analytics</a></li>
+          <li><a href="backup.html" class="nav-link"><span>💾</span> Backup</a></li>
+          <li><a href="settings.html" class="nav-link"><span>⚙️</span> Settings</a></li>
+        </ul>
+        <div class="sidebar-footer"><button class="btn btn-outline btn-full" id="logout-btn">Sign Out</button></div>
+      </aside>
+      <main class="main-content">
+        <header class="page-header"><h1>Business Profile</h1><p>Your business details appear on invoices</p></header>
+        <div class="card">
+          <form id="business-profile-form" class="mt-2">
+            <div class="form-group"><label>Business Name</label><input type="text" id="biz-name" value="My Business" required></div>
+            <div class="form-group"><label>Address</label><input type="text" id="biz-address"></div>
+            <div class="form-group"><label>Phone</label><input type="tel" id="biz-phone"></div>
+            <div class="form-group"><label>Email</label><input type="email" id="biz-email"></div>
+            <div class="form-group"><label>GST Number</label><input type="text" id="biz-gst"></div>
+            <button class="btn btn-primary btn-full" type="submit">Save Business Profile</button>
+          </form>
+        </div>
+      </main>
+    </div>
+  </div>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="js/supabase-client.js"></script><script src="js/auth.js"></script><script src="js/db.js"></script>
+  <script>
+    let currentUser = null;
+    document.addEventListener('DOMContentLoaded', async () => {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) return;
+      currentUser = session.user;
+      document.getElementById('user-initial').textContent = session.user.email?.charAt(0).toUpperCase() || 'U';
+      const profile = await db.getBusinessProfile(currentUser.id);
+      if (profile) {
+        document.getElementById('biz-name').value = profile.business_name || '';
+        document.getElementById('biz-address').value = profile.business_address || '';
+        document.getElementById('biz-phone').value = profile.business_phone || '';
+        document.getElementById('biz-email').value = profile.business_email || '';
+        document.getElementById('biz-gst').value = profile.gst_number || '';
+      }
+    });
+    document.getElementById('business-profile-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        await db.saveBusinessProfile({
+          user_id: currentUser.id,
+          business_name: document.getElementById('biz-name').value,
+          business_address: document.getElementById('biz-address').value,
+          business_phone: document.getElementById('biz-phone').value,
+          business_email: document.getElementById('biz-email').value,
+          gst_number: document.getElementById('biz-gst').value
+        });
+        alert('Business profile saved!');
+      } catch(err) { alert('Error: ' + err.message); }
+    });
+    document.getElementById('logout-btn')?.addEventListener('click', async () => { await signOut(); window.location.href='index.html'; });
+  </script>
+</body>
+</html>

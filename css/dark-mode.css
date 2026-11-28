@@ -1,0 +1,59 @@
+/* Dark Mode Overrides */
+body.dark-mode {
+  --light: #1E1E1E;
+  --dark: #EAEAEA;
+  --text: #EAEAEA;
+  --text-light: #B0B0B0;
+  --border: #3A3A3A;
+  --secondary: #EAEAEA;
+  background-color: #121212;
+}
+
+body.dark-mode .auth-card {
+  background: #1A1A1A;
+  color: var(--text);
+}
+
+body.dark-mode .form-group input {
+  background: #1A1A1A;
+  border-color: var(--border);
+  color: var(--text);
+}
+
+body.dark-mode .top-nav {
+  background: #1A1A1A;
+  border-bottom-color: var(--border);
+}
+
+body.dark-mode .sidebar {
+  background: #1A1A1A;
+}
+
+body.dark-mode .main-content {
+  background: #121212;
+}
+
+body.dark-mode .card,
+body.dark-mode .stat-card,
+body.dark-mode .billing-panel {
+  background: #1A1A1A;
+  border-color: var(--border);
+  color: var(--text);
+}
+
+body.dark-mode table { color: var(--text); }
+body.dark-mode th { color: var(--text-light); border-bottom-color: var(--border); }
+body.dark-mode td { border-bottom-color: var(--border); color: var(--text); }
+body.dark-mode tr:hover td { background: #2A2A2A; }
+
+body.dark-mode .page-header h1 { color: var(--text); }
+body.dark-mode .page-header p { color: var(--text-light); }
+body.dark-mode .stat-info h3 { color: var(--text); }
+body.dark-mode .stat-info span { color: var(--text-light); }
+body.dark-mode .stat-icon { background: #2A2A2A; }
+body.dark-mode .amount-row.total { color: var(--primary); }
+body.dark-mode .empty-state { color: var(--text-light); }
+body.dark-mode .suggestion-item { background: #1A1A1A; border-bottom-color: var(--border); color: var(--text); }
+body.dark-mode .suggestion-item:hover { background: #2A2A2A; }
+body.dark-mode .keyboard-hints { background: #1A1A1A; border-top-color: var(--border); color: var(--text-light); }
+body.dark-mode .nav-link:hover { background: #2A2A2A; }

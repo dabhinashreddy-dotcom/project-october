@@ -1,0 +1,150 @@
+/* ============================================================================
+   Waffle Bill POS - Main Stylesheet
+   Brand Color: Waffle Yellow #F5D76E
+   ============================================================================ */
+
+:root {
+  --primary: #F5D76E;
+  --primary-dark: #E6C252;
+  --primary-light: #F9E4A8;
+  --secondary: #2D3436;
+  --accent: #00B894;
+  --danger: #E74C3C;
+  --warning: #FDCB6E;
+  --info: #0984E3;
+  --light: #F5F6F7;
+  --dark: #2D3436;
+  --text: #2D3436;
+  --text-light: #636E72;
+  --border: #DFE6E9;
+  --success: #00B894;
+  --shadow: 0 4px 6px rgba(0,0,0,0.1);
+  --shadow-sm: 0 2px 4px rgba(0,0,0,0.05);
+  --radius: 8px;
+/* Auth Page */
+.auth-page { min-height: 100vh; display: flex; align-items: center; justify-content: center; background: linear-gradient(135deg, var(--primary) 0%, var(--primary-dark) 100%); padding: 1rem; }
+.auth-container { width: 100%; max-width: 400px; }
+.auth-card { background: rgba(255,255,255,0.95); padding: 2.5rem; border-radius: 16px; box-shadow: var(--shadow); backdrop-filter: blur(10px); }
+.auth-header { text-align: center; margin-bottom: 1.5rem; }
+.waffle-logo { font-size: 1.5rem; font-weight: 800; color: var(--primary-dark); display: inline-block; margin-bottom: 0.5rem; }
+.auth-header h1 { color: var(--secondary); margin-bottom: 0.5rem; font-size: 1.75rem; }
+.auth-header p { color: var(--text-light); font-size: 0.95rem; }
+.form-group { margin-bottom: 1.25rem; }
+.form-group label { display: block; margin-bottom: 0.5rem; font-weight: 600; color: var(--secondary); font-size: 0.95rem; }
+.form-group input { width: 100%; padding: 0.75rem 1rem; border: 2px solid var(--border); border-radius: var(--radius-sm); font-size: 1rem; transition: var(--transition); background: white; }
+.form-group input:focus { outline: none; border-color: var(--primary); }
+  --radius-sm: 4px;
+  --transition: all 0.2s ease;
+}
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body { font-family: 'Segoe UI', sans-serif; background: var(--light); color: var(--text); line-height: 1.6; overflow-x: hidden; }
+a { text-decoration: none; color: inherit; }
+button { cursor: pointer; font-family: inherit; }
+input, textarea, select { font-family: inherit; }
+.text-center { text-align: center; }
+.font-bold { font-weight: 700; }
+.mt-2 { margin-top: 1rem; }
+.btn { display: inline-flex; align-items: center; justify-content: center; padding: 0.75rem 1.5rem; border: none; border-radius: var(--radius-sm); font-size: 1rem; font-weight: 600; transition: var(--transition); gap: 0.5rem; }
+.btn:disabled { opacity: 0.6; cursor: not-allowed; }
+.btn-primary { background: var(--primary); color: var(--secondary); }
+.btn-primary:hover:not(:disabled) { background: var(--primary-dark); transform: translateY(-1px); }
+.btn-outline { background: transparent; color: var(--primary); border: 2px solid var(--primary); }
+.btn-outline:hover:not(:disabled) { background: var(--primary); color: var(--secondary); }
+.btn-icon { background: none; border: none; padding: 0.5rem; border-radius: var(--radius-sm); color: var(--text-light); font-size: 1.25rem; }
+.btn-icon:hover { background: var(--border); color: var(--text); }
+.btn-full { width: 100%; }
+.btn-large { padding: 1rem 1.5rem; font-size: 1.1rem; }
+
+.auth-divider { display: flex; align-items: center; margin: 1.25rem 0; color: var(--text-light); font-size: 0.85rem; }
+.auth-divider span { padding: 0 0.75rem; }
+.auth-footer { text-align: center; margin-top: 1rem; font-size: 0.9rem; color: var(--text-light); }
+.auth-footer a { color: var(--primary); font-weight: 600; }
+.auth-message { margin-top: 1rem; padding: 0.75rem; border-radius: var(--radius-sm); font-size: 0.9rem; text-align: center; }
+.auth-message.error { background: #FDEDEC; color: var(--danger); }
+.auth-message.success { background: #D5F5E3; color: var(--success); }
+
+/* App Wrapper */
+.app-wrapper { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+.top-nav { background: white; border-bottom: 1px solid var(--border); padding: 0.75rem 1.5rem; display: flex; align-items: center; justify-content: space-between; z-index: 100; }
+.nav-brand { display: flex; align-items: center; gap: 0.5rem; font-size: 1.25rem; font-weight: 800; color: var(--primary-dark); cursor: pointer; }
+.nav-brand .logo { font-size: 1.5rem; }
+.nav-actions { display: flex; align-items: center; gap: 1rem; }
+.user-profile { width: 36px; height: 36px; background: var(--primary); color: var(--secondary); border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 0.9rem; cursor: pointer; }
+/* Sidebar */
+.app-body { display: flex; flex: 1; overflow: hidden; }
+.sidebar { width: 260px; background: var(--secondary); color: white; display: flex; flex-direction: column; overflow-y: auto; }
+.nav-menu { list-style: none; padding: 1rem 0; }
+.nav-menu li { margin: 0; }
+.nav-link { display: flex; align-items: center; gap: 0.75rem; padding: 0.875rem 1.5rem; color: #b2bec3; font-size: 0.95rem; transition: var(--transition); border-left: 3px solid transparent; }
+.nav-link:hover { background: rgba(255,255,255,0.05); color: white; }
+.nav-link.active { background: rgba(245, 215, 110, 0.15); color: white; border-left-color: var(--primary); }
+.sidebar-footer { padding: 1rem 1.5rem; border-top: 1px solid rgba(255,255,255,0.1); margin-top: auto; }
+
+/* Main Content */
+.main-content { flex: 1; background: var(--light); overflow-y: auto; padding: 1.5rem; }
+.page-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 1.5rem; }
+.page-header h1 { font-size: 1.75rem; color: var(--secondary); margin-bottom: 0.25rem; }
+.page-header p { color: var(--text-light); font-size: 0.95rem; }
+
+/* Stats Grid */
+.stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1rem; margin-bottom: 2rem; }
+.stat-card { background: white; padding: 1.5rem; border-radius: var(--radius); box-shadow: var(--shadow-sm); display: flex; align-items: center; gap: 1rem; border: 1px solid var(--border); }
+.stat-icon { font-size: 2rem; width: 60px; height: 60px; background: var(--primary-light); border-radius: var(--radius); display: flex; align-items: center; justify-content: center; color: var(--primary-dark); }
+.stat-info h3 { font-size: 1.5rem; color: var(--secondary); margin-bottom: 0.25rem; }
+.stat-info span { color: var(--text-light); font-size: 0.9rem; }
+
+/* Cards */
+.card { background: white; border-radius: var(--radius); box-shadow: var(--shadow-sm); border: 1px solid var(--border); overflow: hidden; }
+.card h2 { padding: 1.25rem 1.5rem; border-bottom: 1px solid var(--border); font-size: 1.1rem; color: var(--secondary); }
+.table-wrapper { overflow-x: auto; padding: 1.5rem; }
+table { width: 100%; border-collapse: collapse; }
+th { text-align: left; padding: 0.875rem 1rem; font-size: 0.85rem; text-transform: uppercase; color: var(--text-light); font-weight: 600; border-bottom: 2px solid var(--border); }
+td { padding: 1rem; border-bottom: 1px solid var(--border); font-size: 0.95rem; }
+tr:hover td { background: #F8F9FA; }
+.empty-state { text-align: center; padding: 3rem 1rem; color: var(--text-light); }
+
+/* Dashboard Grid */
+.dashboard-grid { display: grid; grid-template-columns: 2fr 1fr; gap: 1.5rem; }
+@media (max-width: 768px) { .dashboard-grid { grid-template-columns: 1fr; } .sidebar { width: 200px; } .nav-link span { font-size: 0.85rem; } }
+
+/* Quick Actions */
+.quick-actions { display: grid; grid-template-columns: 1fr; gap: 0.75rem; padding: 1.5rem; }
+/* Billing Layout */
+.billing-layout { flex: 1; display: flex; }
+.billing-main { flex: 1; background: var(--light); overflow-y: auto; padding: 1.5rem; }
+.billing-grid { display: grid; grid-template-columns: 340px 1fr 340px; gap: 1.5rem; height: calc(100vh - 140px); }
+.billing-panel { background: white; border-radius: var(--radius); border: 1px solid var(--border); box-shadow: var(--shadow-sm); display: flex; flex-direction: column; }
+.billing-panel h3 { padding: 1rem 1.25rem; border-bottom: 1px solid var(--border); font-size: 1rem; color: var(--secondary); background: var(--light); }
+.billing-panel > .form-group, .billing-panel > .item-entry-row { padding: 1rem 1.25rem; }
+.keyboard-hints { padding: 1rem 1.25rem; font-size: 0.8rem; color: var(--text-light); background: #F8F9FA; border-top: 1px solid var(--border); }
+
+.amount-breakdown { padding: 1rem 1.25rem; border-bottom: 1px solid var(--border); }
+.amount-row { display: flex; justify-content: space-between; margin-bottom: 0.5rem; font-size: 0.95rem; }
+.amount-row.total { font-size: 1.25rem; font-weight: 700; color: var(--primary-dark); border-top: 2px solid var(--border); padding-top: 0.75rem; margin-top: 0.75rem; }
+
+.payment-methods { padding: 1rem 1.25rem; display: flex; flex-direction: column; gap: 0.5rem; }
+.payment-option { display: flex; align-items: center; gap: 0.5rem; cursor: pointer; }
+#split-payment-section { padding: 0 1.25rem 1rem; display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; }
+
+.status-dot { width: 8px; height: 8px; background: var(--success); border-radius: 50%; display: inline-block; margin-right: 6px; }
+.status-dot.offline { background: var(--warning); animation: blink 1.5s infinite; }
+@keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
+
+.suggestions-list { position: absolute; background: white; border: 1px solid var(--border); border-radius: var(--radius-sm); box-shadow: var(--shadow); z-index: 1000; max-height: 200px; overflow-y: auto; display: none; }
+.suggestion-item { padding: 0.75rem 1rem; cursor: pointer; font-size: 0.9rem; border-bottom: 1px solid #eee; }
+.suggestion-item:hover { background: var(--primary-light); }
+
+.item-entry-row { display: flex; gap: 0.5rem; }
+.item-entry-row input[type="number"], .item-entry-row input[type="text"] { flex: 1; padding: 0.6rem; border: 1px solid var(--border); border-radius: var(--radius-sm); font-size: 0.9rem; }
+
+@media (max-width: 1024px) {
+  .billing-grid { grid-template-columns: 1fr; height: auto; }
+  .billing-main { padding: 1rem; }
+  .sidebar { position: fixed; left: -260px; transition: left 0.3s; z-index: 200; }
+  .sidebar.open { left: 0; }
+}
+
+kbd { background: var(--dark); color: white; padding: 0.1rem 0.35rem; border-radius: 3px; font-size: 0.75rem; font-family: monospace; }
+.mb-2 { margin-bottom: 1rem; }

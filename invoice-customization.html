@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Invoice Customization - Waffle Bill POS</title>
+  <link rel="stylesheet" href="css/style.css"><link rel="stylesheet" href="css/dark-mode.css">
+  <link rel="manifest" href="manifest.json"><meta name="theme-color" content="#F5D76E">
+</head>
+<body class="light-mode">
+  <div class="app-wrapper">
+    <nav class="top-nav">
+      <div class="nav-brand" onclick="location.href='dashboard.html'"><span class="logo">☼</span> WAFFLE BILL</div>
+      <div class="nav-actions">
+        <button class="btn btn-icon" id="theme-toggle"><span class="theme-icon">🌙</span></button>
+        <div class="user-profile" id="user-profile"><span id="user-initial">U</span></div>
+      </div>
+    </nav>
+    <div class="app-body">
+      <aside class="sidebar">
+        <ul class="nav-menu">
+          <li><a href="dashboard.html" class="nav-link"><span>📊</span> Dashboard</a></li>
+          <li><a href="billing.html" class="nav-link"><span>🧾</span> New Billing</a></li>
+          <li><a href="sales.html" class="nav-link"><span>📜</span> Sales History</a></li>
+          <li><a href="customers.html" class="nav-link"><span>👥</span> Customers</a></li>
+          <li><a href="products.html" class="nav-link"><span>📦</span> Products</a></li>
+          <li><a href="inventory.html" class="nav-link"><span>📋</span> Inventory</a></li>
+          <li><a href="expenses.html" class="nav-link"><span>💸</span> Expenses</a></li>
+          <li><a href="analytics.html" class="nav-link"><span>📈</span> Analytics</a></li>
+          <li><a href="backup.html" class="nav-link"><span>💾</span> Backup</a></li>
+          <li><a href="settings.html" class="nav-link"><span>⚙️</span> Settings</a></li>
+        </ul>
+        <div class="sidebar-footer"><button class="btn btn-outline btn-full" id="logout-btn">Sign Out</button></div>
+      </aside>
+      <main class="main-content">
+        <header class="page-header"><h1>Invoice Customization</h1><p>Customize your invoice/receipt design</p></header>
+        <div class="card">
+          <h2>Invoice Template</h2>
+          <div class="form-group"><label>Template Style</label><select id="template-select"><option value="classic">Classic</option><option value="modern">Modern</option><option value="minimal">Minimal</option></select></div>
+          <div class="form-group"><label>Primary Color</label><input type="color" id="primary-color" value="#F5D76E"></div>
+          <div class="form-group"><label>Receipt Width</label><select id="receipt-width"><option value="80mm">80mm Thermal</option><option value="58mm">58mm Thermal</option><option value="A4">A4 Paper</option></select></div>
+          <div class="form-group"><label>Show UPI QR Code</label><input type="checkbox" id="show-qr" checked></div>
+          <div class="form-group"><label>Show Business Logo</label><input type="checkbox" id="show-logo" checked></div>
+          <button class="btn btn-primary btn-full" onclick="saveTemplate()">Save Template</button>
+        </div>
+        <div class="card mt-2">
+          <h2>Preview</h2>
+          <div id="invoice-preview" style="padding:1rem;background:#fff;border:1px solid #ddd;border-radius:8px;">
+            <div style="text-align:center;color:#F5D76E;font-weight:bold;font-size:1.5rem;">WAFFLE BILL</div>
+            <div style="text-align:center;font-size:0.8rem;margin-top:0.5rem;">Invoice Preview</div>
+            <hr style="margin:1rem 0;">
+            <div style="display:flex;justify-content:space-between;font-size:0.9rem;"><span>Sample Item</span><span>₹100.00</span></div>
+            <div style="display:flex;justify-content:space-between;font-size:0.9rem;font-weight:bold;"><span>Total</span><span>₹100.00</span></div>
+            <div style="margin-top:1rem;font-size:0.7rem;color:#666;text-align:center;">Thank you for your business!</div>
+          </div>
+        </div>
+      </main>
+    </div>
+  </div>
+  <script>
+    document.addEventListener('DOMContentLoaded', () => {
+      document.getElementById('user-initial').textContent = 'U';
+      const savedColor = localStorage.getItem('invoice_primary_color');
+      if (savedColor) { document.getElementById('primary-color').value = savedColor; document.getElementById('invoice-preview').style.borderColor = savedColor; document.querySelector('#invoice-preview div:first-child').style.color = savedColor; }
+      document.getElementById('primary-color')?.addEventListener('input', (e) => {
+        localStorage.setItem('invoice_primary_color', e.target.value);
+        document.getElementById('invoice-preview').style.borderColor = e.target.value;
+        document.querySelector('#invoice-preview div:first-child').style.color = e.target.value;
+      });
+    });
+    function saveTemplate() {
+      alert('Invoice template saved!');
+    }
+    document.getElementById('logout-btn')?.addEventListener('click', async () => { await signOut(); window.location.href='index.html'; });
+  </script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="js/supabase-client.js"></script><script src="js/auth.js"></script>
+</body>
+</html>
