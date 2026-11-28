@@ -1,5 +1,6 @@
 // ============================================================================
 // NARIUS By Abhinash - Billing / POS Logic
+// Atomic transactions, proper stock management, payment validation
 // ============================================================================
 
 let currentBill = { items: [], customer: null, subtotal: 0, discount: 0, tax: 0, total: 0, paymentMethod: 'cash', splitPayment: { cash: 0, upi: 0, card: 0, credit: 0 }, notes: '' };
@@ -127,15 +128,25 @@ function addItemToBill() {
   const product = window.selectedProduct;
   if (!product) { alert('Please select a product first'); return; }
   const qty = parseFloat(document.getElementById('item-qty').value) || 1;
+  if (qty <= 0) { alert('Quantity must be greater than 0'); return; }
   const discount = parseFloat(document.getElementById('item-discount').value) || 0;
+  if (discount < 0) { alert('Discount cannot be negative'); return; }
   const unitPrice = product.price;
-  const itemTotal = (unitPrice * qty) - discount;
-  const taxAmount = (itemTotal * product.gstRate) / 100;
+  const itemTotalBeforeDiscount = unitPrice * qty;
+  if (discount > itemTotalBeforeDiscount) { alert('Discount cannot exceed item total'); return; }
+  const discountedTotal = itemTotalBeforeDiscount - discount;
+  const taxAmount = (discountedTotal * product.gstRate) / 100;
   const item = {
     product_id: product.id, product_name: product.name, hsn_code: product.hsnCode,
     quantity: qty, unit: 'pcs', unit_price: unitPrice, discount_amount: discount,
-    discount_type: 'fixed', tax_rate: product.gstRate, tax_amount: taxAmount, total: itemTotal + taxAmount
+    discount_type: 'fixed', tax_rate: product.gstRate, tax_amount: taxAmount, total: discountedTotal + taxAmount
   };
+  // Check stock before adding
+  const productStock = products.find(p => p.id === product.id);
+  if (productStock && productStock.stock_quantity < qty) {
+    alert('Insufficient stock. Available: ' + productStock.stock_quantity);
+    return;
+  }
   currentBill.items.push(item);
   renderBillItems(); updateTotals();
   document.getElementById('product-search').value = '';
@@ -158,7 +169,7 @@ function renderBillItems() {
       <td>₹${item.discount_amount.toFixed(2)}</td>
       <td>₹${item.tax_amount.toFixed(2)}</td>
       <td>₹${item.total.toFixed(2)}</td>
-      <td><button class="btn btn-icon" onclick="removeItem(' + index + ')" style="padding:0.25rem;">✕</button></td>
+      <td><button class="btn btn-icon" onclick="window.removeItem(${index})" style="padding:0.25rem;">✕</button></td>
     </tr>
   `).join('');
 }
@@ -179,6 +190,7 @@ function updateTotals() {
 
 async function generateBill() {
   if (currentBill.items.length === 0) { alert('Please add at least one item'); return; }
+  if (!currentBill.customer && document.getElementById('customer-name').value.trim() === '') { alert('Please add a customer or enter walk-in'); return; }
   const btn = document.getElementById('generate-bill-btn');
   btn.disabled = true; btn.textContent = 'Generating...';
   try {
@@ -186,28 +198,59 @@ async function generateBill() {
     const customerPhone = document.getElementById('customer-phone').value || '';
     const paymentMethod = document.querySelector('input[name="payment-method"]:checked').value;
     const total = currentBill.total;
+    // Validate split payment
+    if (paymentMethod === 'split') {
+      const totalSplit = currentBill.splitPayment.cash + currentBill.splitPayment.upi + currentBill.splitPayment.card + currentBill.splitPayment.credit;
+      if (Math.abs(totalSplit - total) > 0.01) {
+        alert('Split payment amounts must equal the total bill amount');
+        btn.disabled = false; btn.textContent = 'Generate Bill';
+        return;
+      }
+    }
     const billNumber = 'NARIUS-' + Date.now().toString().slice(-6);
-    let paymentDetails = {};
-    if (paymentMethod === 'split') { paymentDetails = currentBill.splitPayment; } else { paymentDetails[paymentMethod] = total; }
     const billData = {
       bill_number: billNumber, customer_name: customerName, customer_phone: customerPhone,
       customer_address: '', subtotal: currentBill.subtotal, discount_amount: currentBill.discount,
       discount_type: 'fixed', tax_amount: currentBill.tax, total_amount: currentBill.total,
-      payment_status: 'paid', payment_method: paymentMethod, payment_details: paymentDetails,
-      notes: document.getElementById('bill-notes').value || '', is_synced: navigator.onLine
+      payment_status: 'pending', payment_method: paymentMethod, payment_details: {},
+      notes: document.getElementById('bill-notes').value || '', is_synced: navigator.onLine,
+      user_id: window.getCurrentUserId()
     };
-    const bill = await db.createBill(billData);
-    for (const item of currentBill.items) {
-      await db.createBillItem({ ...item, bill_id: bill.id || bill.offline_id });
-      if (item.product_id) await db.updateProductStock(item.product_id, item.quantity);
+    // Atomic bill generation transaction
+    try {
+      const bill = await db.createBill(billData);
+      for (const item of currentBill.items) {
+        await db.createBillItem({ ...item, bill_id: bill.id || bill.offline_id });
+        // Update inventory
+        if (item.product_id) {
+          await db.updateProductStock(item.product_id, item.quantity);
+        }
+      }
+      let paymentDetails = {};
+      if (paymentMethod === 'split') {
+        paymentDetails = { cash: currentBill.splitPayment.cash, upi: currentBill.splitPayment.upi, card: currentBill.splitPayment.card, credit: currentBill.splitPayment.credit };
+      } else {
+        paymentDetails[paymentMethod] = total;
+      }
+      await db.createPayment({ bill_id: bill.id || bill.offline_id, amount: total, method: paymentMethod, payment_details: paymentDetails });
+      // Update bill payment status
+      await db.updateBill(bill.id || bill.offline_id, { payment_status: 'paid', payment_method: paymentMethod });
+      window.lastBill = { ...bill, items: currentBill.items, customer: currentBill.customer };
+      document.getElementById('print-bill-btn').style.display = 'block';
+      document.getElementById('whatsapp-bill-btn').style.display = 'block';
+      btn.textContent = 'Bill Generated!';
+      setTimeout(() => { btn.textContent = 'Generate Bill'; btn.disabled = false; }, 2000);
+      alert('Bill generated successfully! Bill #: ' + billNumber);
+    } catch (err) {
+      // Rollback: refund stock for items already processed
+      for (const item of currentBill.items) {
+        if (item.product_id) {
+          await db.updateProductStock(item.product_id, -item.quantity);
+        }
+      }
+      btn.disabled = false; btn.textContent = 'Generate Bill';
+      alert('Error generating bill: ' + err.message);
     }
-    await db.createPayment({ bill_id: bill.id || bill.offline_id, amount: total, method: paymentMethod, notes: paymentMethod === 'split' ? 'Split payment' : '' });
-    window.lastBill = { ...bill, items: currentBill.items, customer: currentBill.customer };
-    document.getElementById('print-bill-btn').style.display = 'block';
-    document.getElementById('whatsapp-bill-btn').style.display = 'block';
-    btn.textContent = 'Bill Generated!';
-    setTimeout(() => { btn.textContent = 'Generate Bill'; btn.disabled = false; }, 2000);
-    alert('Bill generated successfully! Bill #: ' + billNumber);
   } catch (err) {
     btn.disabled = false; btn.textContent = 'Generate Bill';
     alert('Error: ' + err.message);

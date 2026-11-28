@@ -47,7 +47,7 @@ window.addEventListener('offline', updateOfflineStatus);
 
 function getCurrentUserId() {
   const user = window.isLoggedIn ? window.isLoggedIn() : null;
-  return user ? user.id : null;
+  return user && user.id ? user.id : null;
 }
 
 async function supabaseCall(fn) {
@@ -62,6 +62,10 @@ async function supabaseCall(fn) {
     throw err;
   }
 }
+
+// ============================================================================
+// BILLS
+// ============================================================================
 
 async function getBills() {
   const userId = getCurrentUserId();
@@ -121,6 +125,57 @@ async function createBillItem(itemData) {
   return data;
 }
 
+// ============================================================================
+// PRODUCT STOCK MANAGEMENT
+// ============================================================================
+
+async function updateProductStock(productId, quantityDelta) {
+  // Use a Supabase RPC for atomic stock update
+  const { data, error } = await supabase
+    .rpc('update_product_stock', { p_id: productId, p_qty: quantityDelta });
+  
+  if (error) throw error;
+  return data;
+}
+
+// Also add a fallback direct update for environments without RPC
+async function updateProductStockFallback(productId, quantityDelta) {
+  // Get current product
+  const { data: product, error: prodError } = await supabase
+    .from('products')
+    .select('stock_quantity')
+    .eq('id', productId)
+    .single();
+  
+  if (prodError || !product) throw prodError || new Error('Product not found');
+  
+  const newStock = product.stock_quantity + quantityDelta;
+  if (newStock < 0) throw new Error('Stock cannot go negative');
+  
+  // Update the product
+  const { error } = await supabase
+    .from('products')
+    .update({ stock_quantity: newStock })
+    .eq('id', productId);
+  
+  if (error) throw error;
+  return { stock_quantity: newStock };
+}
+
+// Use the RPC version if available, fallback to direct update
+window.updateProductStock = async function(productId, quantityDelta) {
+  try {
+    return await updateProductStock(productId, quantityDelta);
+  } catch (e) {
+    // Fallback to direct update
+    return await updateProductStockFallback(productId, quantityDelta);
+  }
+}
+
+// ============================================================================
+// CUSTOMERS
+// ============================================================================
+
 async function getCustomers() {
   const userId = getCurrentUserId();
   const { data, error } = await supabase
@@ -157,6 +212,10 @@ async function createCustomer(customerData) {
   if (error) throw error;
   return data;
 }
+
+// ============================================================================
+// PRODUCTS
+// ============================================================================
 
 async function getProducts() {
   const userId = getCurrentUserId();
@@ -197,6 +256,10 @@ async function createProduct(productData) {
   return data;
 }
 
+// ============================================================================
+// PAYMENTS
+// ============================================================================
+
 async function createPayment(paymentData) {
   const userId = getCurrentUserId();
   if (!isOnline()) {
@@ -215,6 +278,10 @@ async function getPaymentsForBill(billId) {
   if (error) throw error;
   return data || [];
 }
+
+// ============================================================================
+// EXPENSES
+// ============================================================================
 
 async function getExpenses() {
   const userId = getCurrentUserId();
@@ -240,6 +307,10 @@ async function createExpense(expenseData) {
   return data;
 }
 
+// ============================================================================
+// BUSINESS PROFILE
+// ============================================================================
+
 async function getBusinessProfile(userId) {
   const uid = userId || getCurrentUserId();
   const { data, error } = await supabase.from('business_profiles').select('*').eq('user_id', uid).single();
@@ -257,6 +328,10 @@ async function saveBusinessProfile(profileData) {
   if (error) throw error;
   return data;
 }
+
+// ============================================================================
+// OFFLINE SUPPORT
+// ============================================================================
 
 async function saveOffline(storeName, data) {
   if (!db) await initOfflineDB();
@@ -302,6 +377,7 @@ window.db = {
   initOfflineDB, isOnline, updateOfflineStatus,
   getBills, createBill, updateBill,
   getBillItems, createBillItem,
+  updateProductStock,
   getCustomers, searchCustomers, createCustomer,
   getProducts, searchProducts, createProduct,
   createPayment, getPaymentsForBill,
