@@ -59,11 +59,12 @@
         const totalSales = bills.reduce((sum, b) => sum + (b.total_amount || 0), 0);
         const totalBills = bills.length;
         const avgBill = totalBills > 0 ? totalSales / totalBills : 0;
+        const uniqueCustomers = new Set(bills.map(b => b.customer_phone)).size;
         container.innerHTML = `
           <p><strong>Total Sales:</strong> ₹${totalSales.toFixed(2)}</p>
           <p><strong>Total Bills:</strong> ${totalBills}</p>
           <p><strong>Average Bill:</strong> ₹${avgBill.toFixed(2)}</p>
-          <p><strong>Total Customers:</strong> ${new Set(bills.map(b => b.customer_phone)).size}</p>
+          <p><strong>Total Customers:</strong> ${uniqueCustomers}</p>
         `;
       } catch(err) { console.error(err); }
     });
