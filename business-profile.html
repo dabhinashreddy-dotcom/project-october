@@ -4,55 +4,58 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Business Profile - NARIUS By Abhinash</title>
-  <link rel="stylesheet" href="css/style.css">
+  <meta name="theme-color" content="#F5D76E">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="manifest" href="manifest.json">
+  <link rel="stylesheet" href="css/style.css">
+  <script>try{var t=localStorage.getItem('narius_theme');if(!t){t=window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';}document.documentElement.setAttribute('data-theme',t);}catch(e){}</script>
 </head>
-<body class="light-mode">
+<body data-page="business-profile">
   <div class="app-wrapper">
     <nav class="top-nav">
       <div class="nav-brand">
+        <button class="hamburger" id="nav-toggle" aria-label="Open menu" aria-expanded="false"><span></span><span></span><span></span></button>
         <div class="logo-icon">N</div>
         <span>NARIUS</span>
       </div>
       <div class="nav-actions">
-        <button class="btn btn-icon" id="theme-toggle" aria-label="Toggle dark mode">
-          <span></span>
-        </button>
-        <div class="user-profile">
-          <span id="user-initial">U</span>
-        </div>
+        <button class="btn btn-icon" id="theme-toggle" aria-label="Toggle dark mode"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor" stroke="none"/></svg></button>
+        <div class="user-profile"><span id="user-initial">U</span></div>
       </div>
     </nav>
+
     <div class="app-body">
       <aside class="sidebar">
-        <ul class="sidebar-nav" id="business-sidebar">
-          <li><a href="dashboard.html" class="active"><span class="nav-icon">📊</span> Dashboard</a></li>
-          <li><a href="billing.html" class=""><span class="nav-icon">🧾</span> New Billing</a></li>
-          <li><a href="sales.html" class=""><span class="nav-icon">📜</span> Sales History</a></li>
-          <li><a href="customers.html" class=""><span class="nav-icon">👥</span> Customers</a></li>
-          <li><a href="products.html" class=""><span class="nav-icon">📦</span> Products</a></li>
-          <li><a href="inventory.html" class=""><span class="nav-icon">📋</span> Inventory</a></li>
-          <li><a href="expenses.html" class=""><span class="nav-icon">💸</span> Expenses</a></li>
-          <li><a href="analytics.html" class=""><span class="nav-icon">📈</span> Analytics</a></li>
-          <li><a href="backup.html" class=""><span class="nav-icon">💾</span> Backup</a></li>
-          <li><a href="settings.html" class=""><span class="nav-icon">⚙️</span> Settings</a></li>
+        <div class="sidebar-brand"><div class="logo-icon">N</div><span>NARIUS</span></div>
+        <ul class="sidebar-nav">
+          <li><a href="dashboard.html"><span class="nav-icon">📊</span> Dashboard</a></li>
+          <li><a href="billing.html"><span class="nav-icon">🧾</span> New Billing</a></li>
+          <li><a href="sales.html"><span class="nav-icon">📜</span> Sales History</a></li>
+          <li><a href="customers.html"><span class="nav-icon">👥</span> Customers</a></li>
+          <li><a href="products.html"><span class="nav-icon">📦</span> Products</a></li>
+          <li><a href="inventory.html"><span class="nav-icon">📋</span> Inventory</a></li>
+          <li><a href="expenses.html"><span class="nav-icon">💸</span> Expenses</a></li>
+          <li><a href="analytics.html"><span class="nav-icon">📈</span> Analytics</a></li>
+          <li><a href="backup.html"><span class="nav-icon">💾</span> Backup</a></li>
+          <li><a href="settings.html" class="active"><span class="nav-icon">⚙️</span> Settings</a></li>
         </ul>
-        <div class="sidebar-footer">
-          <button class="btn btn-outline" id="logout-btn">Sign Out</button>
-        </div>
+        <div class="sidebar-footer"><button class="btn btn-outline" id="logout-btn">Sign Out</button></div>
       </aside>
+
       <main class="main-content">
         <header class="page-header">
           <h1>Business Profile</h1>
-        </div>
+          <p>These details appear on your invoices.</p>
+        </header>
+
         <div class="card">
-          <form id="business-profile-form" class="mt-2">
-            <div class="form-group"><label>Business Name</label><input type="text" id="biz-name" value="NARIUS By Abhinash" required></div>
-            <div class="form-group"><label>Address</label><input type="text" id="biz-address"></div>
-            <div class="form-group"><label>Phone</label><input type="tel" id="biz-phone"></div>
-            <div class="form-group"><label>Email</label><input type="email" id="biz-email"></div>
-            <div class="form-group"><label>GST Number</label><input type="text" id="biz-gst"></div>
-            <button class="btn btn-primary btn-full" type="submit">Save Business Profile</button>
+          <form id="business-profile-form">
+            <div class="form-group"><label for="biz-name">Business name</label><input type="text" id="biz-name" value="NARIUS By Abhinash" maxlength="120"></div>
+            <div class="form-group"><label for="biz-address">Address</label><input type="text" id="biz-address" maxlength="200"></div>
+            <div class="form-group"><label for="biz-phone">Phone</label><input type="tel" id="biz-phone" maxlength="20"></div>
+            <div class="form-group"><label for="biz-email">Email</label><input type="email" id="biz-email" maxlength="120"></div>
+            <div class="form-group"><label for="biz-gst">GST number</label><input type="text" id="biz-gst" maxlength="20"></div>
+            <button class="btn btn-primary" type="submit">Save Business Profile</button>
           </form>
         </div>
       </main>
@@ -63,32 +66,6 @@
   <script src="js/supabase-client.js"></script>
   <script src="js/login.js"></script>
   <script src="js/db.js"></script>
-  <script>
-    document.addEventListener('DOMContentLoaded', async () => {
-      const user = window.initProtectedPage ? window.initProtectedPage() : null;
-      if (!user) return;
-      const profile = await db.getBusinessProfile(user.id);
-      if (profile) {
-        document.getElementById('biz-name').value = profile.business_name || '';
-        document.getElementById('biz-address').value = profile.business_address || '';
-        document.getElementById('biz-phone').value = profile.business_phone || '';
-        document.getElementById('biz-email').value = profile.business_email || '';
-        document.getElementById('biz-gst').value = profile.gst_number || '';
-      }
-    });
-    document.getElementById('business-profile-form')?.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      try {
-        await db.saveBusinessProfile({
-          business_name: document.getElementById('biz-name').value,
-          business_address: document.getElementById('biz-address').value,
-          business_phone: document.getElementById('biz-phone').value,
-          business_email: document.getElementById('biz-email').value,
-          gst_number: document.getElementById('biz-gst').value
-        });
-        alert('Business profile saved!');
-      } catch(err) { alert('Error: ' + err.message); }
-    });
-  </script>
+  <script src="js/pages.js"></script>
 </body>
 </html>

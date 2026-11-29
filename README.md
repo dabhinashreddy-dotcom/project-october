@@ -1,121 +1,148 @@
-# Waffle Bill POS - Professional Billing & POS Software
+# NARIUS By Abhinash — Billing & POS
 
-A complete, professional billing and Point of Sale (POS) web application with Supabase backend, offline support, PDF invoicing, WhatsApp sharing, and Waffle Yellow themed UI.
+A fast, offline-tolerant billing and point-of-sale app for a single shop, built as a
+static site on **Supabase** (Postgres + Auth) and deployable to **Netlify**.
 
-## 🚀 Quick Start
+Live: <https://nariusbyabhinash.netlify.app/>
 
-### Step 1: Set Up Supabase Database
+## Features
 
-1. Go to your Supabase project: https://app.supabase.com/project/zytmizxkqrwgkaaqauop
-2. In the left sidebar, click **SQL Editor**
-3. Click **New Query**
-4. Copy the entire contents of `supabase/schema.sql`
-5. Paste it into the SQL Editor
-6. Click **Run** to create all tables, indexes, RLS policies, and triggers
+- **Billing / POS** — product search by name, SKU or barcode, per-line quantity and
+  discount, GST per product, cash / UPI / card / credit / split payments.
+- **Customers** — purchase totals, outstanding credit, per-customer bill history.
+- **Products & inventory** — catalogue, stock levels, minimum-stock alerts, stock
+  adjustments, soft-delete (deactivate) so old bills stay intact.
+- **Expenses & analytics** — monthly expenses, sales totals, average bill, top
+  products, monthly trend.
+- **Invoices** — 80 mm PDF receipt via jsPDF and a WhatsApp share link.
+- **Offline mode** — bills created offline are queued in IndexedDB and replayed when
+  the connection returns.
+- **Backup** — one-click JSON export of all business data.
+- **Dark / light theme**, responsive down to phone widths, installable PWA.
 
-### Step 2: Configure Environment
+## Stack
 
-1. Copy `.env.example` to `.env`:
-   ```bash
-   cp .env.example .env
-   ```
-2. The `.env` file already contains your Supabase URL and Anon key — no changes needed.
+| Layer | Choice |
+|---|---|
+| UI | Plain HTML + CSS + vanilla JS (no build step) |
+| Data / auth | Supabase (`@supabase/supabase-js` v2) |
+| PDF | jsPDF 2.5.1 (CDN) |
+| Hosting | Netlify static publish |
 
-### Step 3: Run the Application
+## Project layout
 
-Since this is a frontend-only application (connects directly to Supabase), you can:
+```
+index.html                 login page (Admin ID + password, show/hide toggle)
+dashboard.html             overview + recent sales
+billing.html               POS / new bill
+sales.html                 bill history, PDF + WhatsApp per bill
+customers.html             customer list + add form
+customer-details.html      one customer's bills
+products.html              product catalogue + editor
+inventory.html             stock levels + adjustments
+expenses.html              expense tracker
+analytics.html             sales / product / monthly reports
+backup.html                JSON export + offline queue
+settings.html              theme, currency, tax, password change
+business-profile.html      invoice header details
+invoice-customization.html receipt preview
 
-**Option A: Open directly in browser**
-- Open `index.html` in your web browser
+css/style.css              full light/dark responsive stylesheet
+js/supabase-client.js      Supabase client (publishable key only)
+js/login.js                auth guard, login, password toggle, theme
+js/db.js                   data layer, RLS queries, offline queue
+js/billing.js              POS logic
+js/dashboard.js            dashboard widgets
+js/pages.js                controllers for the remaining pages
+js/pdf-generator.js        jsPDF receipt
+js/whatsapp.js             WhatsApp share
+sw.js                      service worker (network-first)
+supabase/schema.sql        reference schema + RLS policies
+supabase/AUTH-SETUP.md     admin creation / rotation
+```
 
-**Option B: Serve with a local server (recommended)**
+## Authentication model
+
+Supabase Auth (email + password) is the only source of truth. The login screen shows
+a plain **Admin ID**; the browser maps it to an internal address:
+
+```
+Admin ID  abhinash   →   abhinash@narius.local
+```
+
+- Passwords are hashed and verified by Supabase Auth. **No password ever exists in
+  this repo, in HTML, or in JavaScript.**
+- Sessions are persisted by supabase-js and refreshed automatically.
+- Every protected page calls `initProtectedPage()`, which redirects to `index.html`
+  when there is no valid session.
+- Sign-out clears the session locally and on the server.
+
+To create or reset the admin, see [`supabase/AUTH-SETUP.md`](supabase/AUTH-SETUP.md).
+
+## Security
+
+- **Row Level Security is enabled on every table.** Each policy keys off `auth.uid()`,
+  so an account can only read and write its own rows.
+- The browser ships **only the publishable key** (`sb_publishable_…`). That key is
+  safe to expose *because* RLS is on.
+- **Never** put `sb_secret_…` or a `service_role` JWT in this repo, in
+  `js/supabase-client.js`, or anywhere Netlify serves. Those bypass RLS.
+- `.gitignore` excludes `.env*`, `backups/`, database dumps and keys.
+- The legacy `users.password_hash` column is unused and defaults to `!`, which can
+  never match a bcrypt hash.
+
+## Local development
+
+No build step. Serve the folder over HTTP (the service worker and ES modules need
+an origin):
+
 ```bash
-# Using Python
-python -m http.server 8000
-# Then visit: http://localhost:8000
-
-# Using Node.js
 npx serve .
-# Then visit: http://localhost:5000
+# or
+python -m http.server 8000
 ```
 
-### Step 4: Create Your Account
+Then open <http://localhost:8000/> and sign in with the admin ID and password.
 
-1. Open the application in your browser
-2. Click "Sign Up" to create your account
-3. Verify your email (Supabase will send a confirmation link)
-4. Sign in with your credentials
+> Opening `index.html` directly via `file://` will break the service worker and
+> Supabase redirects. Use a local server.
 
-## 📁 Project Structure
+## Database
 
-```
-/workspace/
-├── .env                  # Supabase credentials (never commit)
-├── .env.example          # Environment template
-├── .gitignore            # Git ignore rules
-├── README.md             # This file
-├── supabase/
-│   └── schema.sql        # Database schema & RLS policies
-├── index.html            # Login / Sign up page
-├── dashboard.html        # Main dashboard
-├── billing.html          # POS billing interface
-├── sales.html            # Sales history
-├── customers.html        # Customer management
-├── products.html         # Product catalog
-├── inventory.html        # Inventory management
-├── expenses.html         # Expense tracking
-├── analytics.html        & Reports
-├── backup.html           & Restore
-├── settings.html         & Settings
-├── business-profile.html & Business profile
-├── invoice-customization.html & Invoice templates
-├── customer-details.html & Customer purchase history
-├── css/
-│   ├── style.css         # Main stylesheet (Waffle Yellow theme)
-│   ├── dark-mode.css     # Dark mode variables
-│   └── billing.css       # Billing-specific styles
-├── js/
-│   ├── supabase-client.js # Supabase connection & helpers
-│   ├── auth.js            # Authentication logic
-│   ├── db.js              # Database operations + offline sync
-│   ├── dashboard.js       # Dashboard logic
-│   ├── billing.js         # POS billing logic
-│   ├── sales.js           # Sales history logic
-│   ├── customers.js       # Customer logic
-│   ├── products.js        # Product logic
-│   ├── inventory.js       # Inventory logic
-│   ├── expenses.js        # Expense logic
-│   ├── analytics.js       & Reports logic
-│   ├── backup.js          & Restore logic
-│   ├── settings.js        & Settings logic
-│   ├── pdf-generator.js   # PDF invoice generation
-│   ├── whatsapp.js        # WhatsApp bill sharing
-│   └── offline.js         # Offline support & sync
-├── sw.js                  # Service worker (offline caching)
-└── manifest.json          # PWA manifest
+The live schema is documented in [`supabase/schema.sql`](supabase/schema.sql). It is
+safe to re-run: tables use `if not exists`, policies are dropped and recreated, and
+triggers are recreated. It does **not** create the admin account — do that first
+(see `AUTH-SETUP.md`), then insert the matching `public.users` row.
+
+Key invariants:
+
+- `users.id` references `auth.users(id)` on delete cascade.
+- `business_profiles.user_id` is unique (one profile per account).
+- `bills` is unique on `(user_id, bill_number)`.
+- `bill_items` and `payments` inherit access through their parent bill.
+
+## Deploying
+
+Netlify is configured by `netlify.toml` (publish `.`, no build command). Pushing to
+`main` triggers a deploy if the site is linked to the repository. Otherwise:
+
+```bash
+netlify deploy --prod --dir .
 ```
 
-## 🔐 Security
+After deploying, hard-reload once so the new service worker (`narius-v3`) replaces
+any cached copy.
 
-- **Row Level Security (RLS)** is enabled on all tables
-- Users can only access their own data
-- The Anon key is safe to use in frontend (RLS protects data)
-- Never share your Service Role key
-- All credentials are in `.env` (not committed to git)
+## Troubleshooting
 
-## 📱 Offline Support
+| Symptom | Cause / fix |
+|---|---|
+| "Invalid login credentials" | Wrong ID/password. The ID is the part before `@narius.local`. |
+| Login page reloads with `?username=…` | A stale cached `login.js`; hard-reload or clear site data. |
+| Stuck on the login screen after signing in | Session storage blocked (private mode); allow site data. |
+| Data missing after sign-in | You are signed in as a different account; each account sees only its own rows. |
+| PDF has no ₹ symbol | jsPDF's built-in fonts lack the glyph; receipts print `Rs.` instead. |
 
-- Service worker caches static assets
-- IndexedDB stores data for offline use
-- Changes sync automatically when connection returns
-- Conflict prevention with offline IDs
+## License
 
-## 🖨️ Printing
-
-- PDF invoices generated client-side (jsPDF)
-- Optimized for 58mm and 80mm thermal printers
-- WhatsApp bill sharing included
-
-## 🆘 Support
-
-If you need help with Supabase setup, check the SQL Editor in your Supabase dashboard or contact support.
+Private / proprietary — NARIUS By Abhinash.
