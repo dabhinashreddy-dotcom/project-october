@@ -116,6 +116,7 @@
     const page = (location.pathname.split('/').pop() || 'index.html').toLowerCase();
     document.querySelectorAll('.sidebar-nav a').forEach((link) => {
       const href = (link.getAttribute('href') || '').toLowerCase();
+      if (!link.title) link.title = (link.textContent || '').replace(/\s+/g, ' ').trim();
       if (href === page) link.classList.add('active');
       else if (!link.classList.contains('active')) link.classList.remove('active');
     });
@@ -124,8 +125,10 @@
   function initMobileNav() {
     const sidebar = document.querySelector('.sidebar');
     const toggle = document.getElementById('nav-toggle');
-    if (!sidebar || !toggle || toggle.dataset.bound === '1') return;
-    toggle.dataset.bound = '1';
+    if (!sidebar || !toggle) return;
+
+    const wrapper = document.querySelector('.app-wrapper');
+    const isMobile = () => window.matchMedia('(max-width: 900px)').matches;
 
     let backdrop = document.querySelector('.overlay-backdrop');
     if (!backdrop) {
@@ -140,15 +143,33 @@
       toggle.setAttribute('aria-expanded', 'false');
     };
 
+    // Restore the desktop collapse preference.
+    try {
+      if (localStorage.getItem('narius_sidebar_collapsed') === '1' && !isMobile()) {
+        wrapper && wrapper.classList.add('sidebar-collapsed');
+      }
+    } catch (_) {}
+
+    if (toggle.dataset.bound === '1') return;
+    toggle.dataset.bound = '1';
+
     toggle.addEventListener('click', () => {
-      const open = sidebar.classList.toggle('open');
-      backdrop.classList.toggle('active', open);
-      toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+      if (isMobile()) {
+        const open = sidebar.classList.toggle('open');
+        backdrop.classList.toggle('active', open);
+        toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+        return;
+      }
+      const collapsed = wrapper ? wrapper.classList.toggle('sidebar-collapsed') : false;
+      sidebar.classList.remove('open');
+      backdrop.classList.remove('active');
+      try { localStorage.setItem('narius_sidebar_collapsed', collapsed ? '1' : '0'); } catch (_) {}
     });
 
     backdrop.addEventListener('click', close);
     sidebar.querySelectorAll('a').forEach((a) => a.addEventListener('click', close));
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
+    window.addEventListener('resize', () => { if (!isMobile()) close(); });
   }
 
   // -------------------------------------------------------------- password

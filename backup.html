@@ -28,18 +28,18 @@
       <aside class="sidebar">
         <div class="sidebar-brand"><div class="logo-icon">N</div><span>NARIUS</span></div>
         <ul class="sidebar-nav">
-          <li><a href="dashboard.html"><span class="nav-icon">📊</span> Dashboard</a></li>
-          <li><a href="billing.html"><span class="nav-icon">🧾</span> New Billing</a></li>
-          <li><a href="sales.html"><span class="nav-icon">📜</span> Sales History</a></li>
-          <li><a href="customers.html"><span class="nav-icon">👥</span> Customers</a></li>
-          <li><a href="products.html"><span class="nav-icon">📦</span> Products</a></li>
-          <li><a href="inventory.html"><span class="nav-icon">📋</span> Inventory</a></li>
-          <li><a href="expenses.html"><span class="nav-icon">💸</span> Expenses</a></li>
-          <li><a href="analytics.html"><span class="nav-icon">📈</span> Analytics</a></li>
-          <li><a href="backup.html" class="active"><span class="nav-icon">💾</span> Backup</a></li>
-          <li><a href="settings.html"><span class="nav-icon">⚙️</span> Settings</a></li>
+          <li><a href="dashboard.html"><span class="nav-icon" data-icon="dashboard"></span> Dashboard</a></li>
+          <li><a href="billing.html"><span class="nav-icon" data-icon="billing"></span> New Billing</a></li>
+          <li><a href="sales.html"><span class="nav-icon" data-icon="sales"></span> Sales History</a></li>
+          <li><a href="customers.html"><span class="nav-icon" data-icon="customers"></span> Customers</a></li>
+          <li><a href="products.html"><span class="nav-icon" data-icon="products"></span> Products</a></li>
+          <li><a href="inventory.html"><span class="nav-icon" data-icon="inventory"></span> Inventory</a></li>
+          <li><a href="expenses.html"><span class="nav-icon" data-icon="expenses"></span> Expenses</a></li>
+          <li><a href="analytics.html"><span class="nav-icon" data-icon="analytics"></span> Analytics</a></li>
+          <li><a href="backup.html" class="active"><span class="nav-icon" data-icon="backup"></span> Backup</a></li>
+          <li><a href="settings.html"><span class="nav-icon" data-icon="settings"></span> Settings</a></li>
         </ul>
-        <div class="sidebar-footer"><button class="btn btn-outline" id="logout-btn">Sign Out</button></div>
+        <div class="sidebar-footer"><button class="btn btn-outline" id="logout-btn"><span class="nav-icon" data-icon="arrowRight"></span><span class="nav-label">Sign Out</span></button></div>
       </aside>
 
       <main class="main-content">
@@ -76,6 +76,7 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="js/supabase-client.js"></script>
   <script src="js/login.js"></script>
+  <script src="js/icons.js"></script>
   <script src="js/db.js"></script>
   <script src="js/pages.js"></script>
 </body>

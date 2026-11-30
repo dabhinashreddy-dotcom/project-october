@@ -4,20 +4,32 @@
 // cache only as an offline fallback.
 // ============================================================================
 
-const CACHE_NAME = 'narius-v3';
+const CACHE_NAME = 'narius-v5';
 const CORE = [
   './',
   './index.html',
   './dashboard.html',
   './billing.html',
+  './sales.html',
+  './products.html',
+  './customers.html',
+  './inventory.html',
+  './settings.html',
+  './business-profile.html',
+  './bill.html',
   './css/style.css',
   './js/supabase-client.js',
   './js/login.js',
+  './js/icons.js',
   './js/db.js',
   './js/billing.js',
   './js/dashboard.js',
+  './js/bill-view.js',
   './js/pdf-generator.js',
   './js/whatsapp.js',
+  './js/pages.js',
+  './js/qrcode.min.js',
+  './js/qr.js',
   './manifest.json',
   './favicon.svg'
 ];

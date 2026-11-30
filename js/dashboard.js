@@ -40,7 +40,7 @@
 
       const totalSales = bills.reduce((sum, bill) => sum + (Number(bill.total_amount) || 0), 0);
       const outstanding = customers.reduce((sum, customer) => sum + (Number(customer.outstanding_balance) || 0), 0);
-      const lowStock = products.filter((p) => p.is_active !== false &&
+      const lowStock = products.filter((p) => p.is_active !== false && p.track_inventory === true &&
         (Number(p.stock_quantity) || 0) <= (Number(p.min_stock_level) || 0));
 
       setText('stat-sales', money(totalSales));
@@ -85,7 +85,7 @@
         const status = String(bill.payment_status || 'pending');
         const badge = status === 'paid' ? 'badge-success' : (status === 'partial' ? 'badge-warning' : 'badge-danger');
         return '<tr>' +
-          '<td>' + escapeHtml(bill.bill_number) + (bill._offline ? ' <span class="badge badge-warning">offline</span>' : '') + '</td>' +
+          '<td><strong>' + escapeHtml(bill.bill_no != null ? bill.bill_no : bill.bill_number) + '</strong></td>' +
           '<td>' + escapeHtml(bill.customer_name || 'Walk-in') + '</td>' +
           '<td>' + new Date(bill.created_at || bill.bill_date || Date.now()).toLocaleDateString() + '</td>' +
           '<td>' + money(bill.total_amount) + '</td>' +

@@ -7,6 +7,8 @@
   'use strict';
 
   const $ = (id) => document.getElementById(id);
+  const client = () => window.supabaseClient;
+
   const money = (value) => {
     const n = Number(value) || 0;
     return (n < 0 ? '-₹' : '₹') + Math.abs(n).toFixed(2);
@@ -39,6 +41,7 @@
     const value = String(status || 'pending');
     const cls = value === 'paid' ? 'badge-success'
       : value === 'partial' ? 'badge-warning'
+      : value === 'credit' ? 'badge-warning'
       : value === 'offline' ? 'badge-info'
       : 'badge-danger';
     return '<span class="badge ' + cls + '">' + esc(value) + '</span>';
@@ -54,8 +57,11 @@
     return '<p class="empty-state">' + esc(message) + '</p>';
   }
 
-  function client() {
-    return window.supabaseClient;
+  function formError(id, message) {
+    const el = $(id);
+    if (!el) return;
+    el.textContent = message || '';
+    el.hidden = !message;
   }
 
   async function fetchAll(tableName, orderColumn) {
@@ -77,18 +83,21 @@
       const term = String(filter || '').trim().toLowerCase();
       const rows = bills
         .filter((b) => !term ||
-          String(b.bill_number || '').toLowerCase().includes(term) ||
+          String(b.bill_no || b.bill_number || '').toLowerCase().includes(term) ||
           String(b.customer_name || '').toLowerCase().includes(term) ||
           String(b.customer_phone || '').includes(term))
         .map((bill) =>
           '<tr>' +
-          '<td>' + esc(bill.bill_number) + (bill._offline ? ' <span class="badge badge-warning">offline</span>' : '') + '</td>' +
+          '<td><strong>' + esc(bill.bill_no != null ? bill.bill_no : bill.bill_number) + '</strong></td>' +
           '<td>' + esc(bill.customer_name || 'Walk-in') + '</td>' +
-          '<td>' + new Date(bill.created_at || bill.bill_date || Date.now()).toLocaleDateString() + '</td>' +
+          '<td>' + new Date(bill.created_at || bill.bill_date || Date.now()).toLocaleDateString('en-IN') + '</td>' +
           '<td>' + money(bill.total_amount) + '</td>' +
           '<td>' + esc(bill.payment_method || '-') + '</td>' +
           '<td>' + badge(bill.payment_status) + '</td>' +
           '<td class="text-right">' +
+          (bill.public_token
+            ? '<a class="btn btn-outline btn-small" href="bill.html?token=' + encodeURIComponent(bill.public_token) + '" target="_blank" rel="noopener">View</a> '
+            : '') +
           '<button class="btn btn-outline btn-small" data-print="' + esc(bill.id) + '">PDF</button> ' +
           '<button class="btn btn-outline btn-small" data-whatsapp="' + esc(bill.id) + '">WhatsApp</button>' +
           '</td>' +
@@ -96,36 +105,45 @@
 
       if (!container) return;
       container.innerHTML = rows.length
-        ? table(['Bill #', 'Customer', 'Date', 'Amount', 'Method', 'Status', ''], rows)
+        ? table(['Bill No.', 'Customer', 'Date', 'Amount', 'Method', 'Status', ''], rows)
         : empty('No sales found.');
 
       container.querySelectorAll('[data-print]').forEach((button) => {
-        button.addEventListener('click', () => withBill(button.dataset.print, (bill, items) => {
+        button.addEventListener('click', () => withBill(button.dataset.print, async (bill) => {
           if (typeof window.generatePDFInvoice !== 'function') {
             toast('PDF library did not load. Check your connection and reload.', 'error');
             return;
           }
-          window.generatePDFInvoice({ ...bill, items });
+          try {
+            await window.generatePDFInvoice(bill, {
+              width: Number(bill.business_snapshot && bill.business_snapshot.receipt_width) || 80
+            });
+          } catch (error) {
+            toast('Could not create PDF: ' + error.message, 'error');
+          }
         }));
       });
 
       container.querySelectorAll('[data-whatsapp]').forEach((button) => {
-        button.addEventListener('click', () => withBill(button.dataset.whatsapp, (bill, items) => {
+        button.addEventListener('click', () => withBill(button.dataset.whatsapp, (bill) => {
           if (typeof window.shareBillWhatsApp !== 'function') {
             toast('WhatsApp helper did not load. Check your connection and reload.', 'error');
             return;
           }
-          window.shareBillWhatsApp(bill.customer_phone, { ...bill, items });
+          try {
+            window.shareBillWhatsApp(bill.customer_phone, bill);
+          } catch (error) {
+            toast(error.message, 'error');
+          }
         }));
       });
     };
 
     const withBill = async (id, callback) => {
       try {
-        const bill = bills.find((b) => String(b.id) === String(id));
-        if (!bill) return;
-        const items = await window.db.getBillItems(id);
-        callback(bill, items);
+        const bill = await window.db.getBillFull(id);
+        if (!bill) throw new Error('Bill not found.');
+        await callback(bill);
       } catch (error) {
         toast('Could not load bill: ' + error.message, 'error');
       }
@@ -189,7 +207,7 @@
           gst_number: ($('c-gst')?.value || '').trim()
         });
         form.reset();
-        toast('Customer added.', 'success');
+        toast('Customer saved.', 'success');
         load();
       } catch (error) {
         toast('Could not add customer: ' + error.message, 'error');
@@ -204,50 +222,160 @@
   async function productsPage() {
     const container = $('products-table-container');
     const form = $('product-form');
+    if (!form) return;
 
-    const load = async () => {
-      const products = await window.db.getProducts(true);
+    let products = [];
+    let categories = [];
+    let editingId = null;
+    let imageFile = null;
+    let imageRemoved = false;
+    let currentImageUrl = null;
+
+    function fillCategorySelect(selectedId) {
+      const select = $('p-category');
+      if (!select) return;
+      select.innerHTML = '<option value="">Select category</option>' +
+        categories.map((c) => '<option value="' + esc(c.id) + '">' + esc(c.name) + '</option>').join('') +
+        '<option value="__new">+ New category</option>';
+      if (selectedId) select.value = selectedId;
+    }
+
+    function setPreview(url) {
+      const preview = $('image-preview');
+      if (!preview) return;
+      if (url) {
+        preview.innerHTML = '<img src="' + esc(url) + '" alt="Product preview">';
+        $('p-image-remove').hidden = false;
+      } else {
+        preview.innerHTML = '<span>No image</span>';
+        $('p-image-remove').hidden = true;
+      }
+    }
+
+    function addVariantRow(name, price) {
+      const wrap = $('p-variants');
+      if (!wrap) return;
+      const row = document.createElement('div');
+      row.className = 'variant-row';
+      row.innerHTML =
+        '<input type="text" class="variant-name" placeholder="Size name" maxlength="40" value="' + esc(name || '') + '">' +
+        '<input type="number" class="variant-price" placeholder="Price ₹" min="0" step="0.01" inputmode="decimal" value="' + (price != null ? Number(price) : '') + '">' +
+        '<button type="button" class="icon-btn danger" data-remove-variant aria-label="Remove variant">' + window.nariusIcon('trash', 15) + '</button>';
+      row.querySelector('[data-remove-variant]').addEventListener('click', () => row.remove());
+      wrap.appendChild(row);
+    }
+
+    function resetForm() {
+      form.reset();
+      editingId = null;
+      imageFile = null;
+      imageRemoved = false;
+      currentImageUrl = null;
+      form.dataset.id = '';
+      $('p-variants').innerHTML = '';
+      $('p-variants-wrap').hidden = true;
+      $('p-has-variants').checked = false;
+      $('p-gst').value = '0';
+      $('p-purchase').value = '0';
+      $('p-stock').value = '0';
+      $('p-min').value = '0';
+      $('p-track').checked = false;
+      $('product-form-title').textContent = 'Add product';
+      $('product-form-note').textContent = 'Available for billing immediately.';
+      $('product-submit').textContent = 'Save Product';
+      $('product-cancel').hidden = true;
+      formError('product-form-error', '');
+      setPreview(null);
+      fillCategorySelect();
+    }
+
+    async function load() {
+      try {
+        [products, categories] = await Promise.all([
+          window.db.getProducts(true),
+          window.db.getCategories()
+        ]);
+      } catch (error) {
+        if (container) container.innerHTML = empty('Could not load products: ' + error.message);
+        return;
+      }
+      fillCategorySelect();
+      if ($('products-summary')) {
+        $('products-summary').textContent = products.filter((p) => p.is_active !== false).length +
+          ' active · ' + products.length + ' total';
+      }
       if (!container) return;
       if (!products.length) {
         container.innerHTML = empty('No products yet. Add your first product above.');
         return;
       }
+      const categoryName = (p) => {
+        const match = categories.find((c) => c.id === p.category_id);
+        return (match && match.name) || p.category || 'Uncategorised';
+      };
       container.innerHTML = table(
-        ['Name', 'SKU', 'Price', 'Stock', 'GST', 'Status', ''],
-        products.map((p) =>
-          '<tr>' +
-          '<td>' + esc(p.name) + '</td>' +
-          '<td>' + esc(p.sku || '-') + '</td>' +
-          '<td>' + money(p.selling_price) + '</td>' +
-          '<td>' + (Number(p.stock_quantity) || 0) + '</td>' +
-          '<td>' + (Number(p.gst_rate) || 0) + '%</td>' +
-          '<td>' + (p.is_active === false ? '<span class="badge badge-danger">inactive</span>' : '<span class="badge badge-success">active</span>') + '</td>' +
-          '<td class="text-right">' +
-          '<button class="btn btn-outline btn-small" data-edit="' + esc(p.id) + '">Edit</button> ' +
-          (p.is_active === false
-            ? '<button class="btn btn-outline btn-small" data-restore="' + esc(p.id) + '">Restore</button>'
-            : '<button class="btn btn-danger btn-small" data-remove="' + esc(p.id) + '">Deactivate</button>') +
-          '</td>' +
-          '</tr>')
+        ['Product', 'Category', 'Price', 'Variants', 'Status', ''],
+        products.map((p) => {
+          const thumb = p.image_url
+            ? '<img src="' + esc(p.image_url) + '" alt="" loading="lazy">'
+            : '<span>' + esc((p.name || '?').slice(0, 1).toUpperCase()) + '</span>';
+          return '<tr>' +
+            '<td><div class="table-product"><span class="table-thumb">' + thumb + '</span>' +
+            '<div><strong>' + esc(p.name) + '</strong>' +
+            (p.description ? '<small>' + esc(p.description) + '</small>' : '') + '</div></div></td>' +
+            '<td>' + esc(categoryName(p)) + '</td>' +
+            '<td>' + money(p.selling_price) + '</td>' +
+            '<td>' + (p.has_variants ? '<span class="badge badge-info">sizes</span>' : '-') + '</td>' +
+            '<td>' + (p.is_active === false ? '<span class="badge badge-danger">inactive</span>' : '<span class="badge badge-success">active</span>') + '</td>' +
+            '<td class="text-right">' +
+            '<button class="btn btn-outline btn-small" data-edit="' + esc(p.id) + '">Edit</button> ' +
+            (p.is_active === false
+              ? '<button class="btn btn-outline btn-small" data-restore="' + esc(p.id) + '">Restore</button>'
+              : '<button class="btn btn-danger btn-small" data-remove="' + esc(p.id) + '">Deactivate</button>') +
+            '</td>' +
+            '</tr>';
+        })
       );
 
       const byId = (id) => products.find((p) => String(p.id) === String(id));
 
       container.querySelectorAll('[data-edit]').forEach((button) => {
-        button.addEventListener('click', () => {
+        button.addEventListener('click', async () => {
           const product = byId(button.dataset.edit);
-          if (!product || !form) return;
-          form.dataset.id = product.id;
+          if (!product) return;
+          editingId = product.id;
+          imageFile = null;
+          imageRemoved = false;
+          currentImageUrl = product.image_url || null;
           $('p-name').value = product.name || '';
-          $('p-sku').value = product.sku || '';
-          $('p-category').value = product.category || '';
-          $('p-purchase').value = product.purchase_price || 0;
           $('p-selling').value = product.selling_price || 0;
+          $('p-description').value = product.description || '';
+          $('p-gst').value = product.gst_rate || 0;
+          $('p-sku').value = product.sku || '';
+          $('p-purchase').value = product.purchase_price || 0;
           $('p-stock').value = product.stock_quantity || 0;
           $('p-min').value = product.min_stock_level || 0;
-          $('p-gst').value = product.gst_rate || 0;
-          if ($('product-form-title')) $('product-form-title').textContent = 'Edit product';
-          form.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          $('p-track').checked = product.track_inventory === true;
+          fillCategorySelect(product.category_id);
+          if (!product.category_id && product.category) {
+            const match = categories.find((c) => c.name.toLowerCase() === String(product.category).toLowerCase());
+            if (match) $('p-category').value = match.id;
+          }
+          setPreview(currentImageUrl);
+          $('p-has-variants').checked = Boolean(product.has_variants);
+          $('p-variants-wrap').hidden = !product.has_variants;
+          $('p-variants').innerHTML = '';
+          if (product.has_variants) {
+            try {
+              const variants = await window.db.getVariants(product.id);
+              variants.forEach((v) => addVariantRow(v.name, v.price));
+            } catch (_) {}
+          }
+          $('product-form-title').textContent = 'Edit product';
+          $('product-form-note').textContent = 'Changes apply to new bills.';
+          $('product-submit').textContent = 'Update Product';
+          $('product-cancel').hidden = false;
+          form.scrollIntoView({ behavior: 'smooth', block: 'start' });
         });
       });
 
@@ -275,36 +403,124 @@
           }
         });
       });
-    };
+    }
 
-    form?.addEventListener('submit', async (event) => {
+    $('p-category')?.addEventListener('change', async (event) => {
+      if (event.target.value !== '__new') return;
+      const name = window.prompt('New category name');
+      if (!name || !name.trim()) {
+        fillCategorySelect();
+        return;
+      }
+      try {
+        const category = await window.db.createCategory(name.trim(), categories.length + 1);
+        categories.push(category);
+        fillCategorySelect(category.id);
+        toast('Category added.', 'success');
+      } catch (error) {
+        toast('Could not add category: ' + error.message, 'error');
+        fillCategorySelect();
+      }
+    });
+
+    $('p-image')?.addEventListener('change', (event) => {
+      const file = event.target.files && event.target.files[0];
+      if (!file) return;
+      if (!/^image\/(png|jpe?g|webp)$/i.test(file.type)) {
+        toast('Use a PNG, JPG or WebP image.', 'error');
+        return;
+      }
+      imageFile = file;
+      imageRemoved = false;
+      setPreview(URL.createObjectURL(file));
+    });
+
+    $('p-image-remove')?.addEventListener('click', () => {
+      imageFile = null;
+      imageRemoved = true;
+      currentImageUrl = null;
+      $('p-image').value = '';
+      setPreview(null);
+    });
+
+    $('p-has-variants')?.addEventListener('change', (event) => {
+      $('p-variants-wrap').hidden = !event.target.checked;
+      if (event.target.checked && !$('p-variants').children.length) {
+        addVariantRow('Single', $('p-selling').value || '');
+        addVariantRow('Double', '');
+      }
+    });
+
+    $('add-variant-row')?.addEventListener('click', () => addVariantRow('', ''));
+
+    $('product-cancel')?.addEventListener('click', resetForm);
+
+    form.addEventListener('submit', async (event) => {
       event.preventDefault();
-      const payload = {
-        name: ($('p-name')?.value || '').trim(),
-        sku: ($('p-sku')?.value || '').trim(),
-        category: ($('p-category')?.value || '').trim(),
-        purchase_price: Number($('p-purchase')?.value) || 0,
-        selling_price: Number($('p-selling')?.value) || 0,
-        stock_quantity: Number($('p-stock')?.value) || 0,
-        min_stock_level: Number($('p-min')?.value) || 0,
-        gst_rate: Number($('p-gst')?.value) || 0
-      };
-      if (!payload.name) return toast('Product name is required.', 'error');
+      formError('product-form-error', '');
+
+      const name = ($('p-name').value || '').trim();
+      const price = Number($('p-selling').value);
+      let categoryId = $('p-category').value;
+      const hasVariants = $('p-has-variants').checked;
+
+      if (!name) return formError('product-form-error', 'Product name is required.');
+      if (!Number.isFinite(price) || price < 0) return formError('product-form-error', 'Enter a valid selling price.');
+      if (!categoryId) return formError('product-form-error', 'Choose a category.');
+
+      let variantRows = [];
+      if (hasVariants) {
+        variantRows = Array.from($('p-variants').querySelectorAll('.variant-row')).map((row) => ({
+          name: row.querySelector('.variant-name').value.trim(),
+          price: Number(row.querySelector('.variant-price').value)
+        })).filter((v) => v.name);
+        if (!variantRows.length) return formError('product-form-error', 'Add at least one size with a price.');
+        if (variantRows.some((v) => !Number.isFinite(v.price) || v.price < 0)) {
+          return formError('product-form-error', 'Every size needs a valid price.');
+        }
+      }
+
+      const category = categories.find((c) => String(c.id) === String(categoryId));
+      const submit = $('product-submit');
+      submit.disabled = true;
+      submit.textContent = 'Saving…';
 
       try {
-        if (form.dataset.id) {
-          await window.db.updateProduct(form.dataset.id, payload);
-          delete form.dataset.id;
-          if ($('product-form-title')) $('product-form-title').textContent = 'Add product';
-          toast('Product updated.', 'success');
-        } else {
-          await window.db.createProduct(payload);
-          toast('Product added.', 'success');
-        }
-        form.reset();
+        let imageUrl = imageRemoved ? null : currentImageUrl;
+        if (imageFile) imageUrl = await window.db.uploadImage(imageFile, 'products');
+
+        const payload = {
+          name,
+          selling_price: price,
+          category_id: category ? category.id : null,
+          category: category ? category.name : '',
+          description: ($('p-description').value || '').trim(),
+          gst_rate: Number($('p-gst').value) || 0,
+          image_url: imageUrl,
+          sku: ($('p-sku').value || '').trim(),
+          purchase_price: Number($('p-purchase').value) || 0,
+          stock_quantity: Number($('p-stock').value) || 0,
+          min_stock_level: Number($('p-min').value) || 0,
+          track_inventory: $('p-track').checked,
+          has_variants: hasVariants,
+          is_active: true
+        };
+
+        let saved;
+        if (editingId) saved = await window.db.updateProduct(editingId, payload);
+        else saved = await window.db.createProduct(payload);
+
+        if (hasVariants) await window.db.saveVariants(saved.id, variantRows);
+        else if (editingId) await window.db.saveVariants(saved.id, []);
+
+        toast(editingId ? 'Product updated.' : 'Product added and ready for billing.', 'success');
+        resetForm();
         load();
       } catch (error) {
-        toast('Could not save product: ' + error.message, 'error');
+        formError('product-form-error', 'Could not save product: ' + error.message);
+      } finally {
+        submit.disabled = false;
+        submit.textContent = editingId ? 'Update Product' : 'Save Product';
       }
     });
 
@@ -325,20 +541,27 @@
       }
 
       container.innerHTML = table(
-        ['Product', 'SKU', 'Stock', 'Min', 'Status', 'Adjust stock'],
+        ['Product', 'Tracking', 'Stock', 'Min', 'Status', 'Adjust stock'],
         products.map((p) => {
+          const tracked = p.track_inventory === true;
           const stock = Number(p.stock_quantity) || 0;
           const min = Number(p.min_stock_level) || 0;
-          const low = stock <= min;
+          const low = tracked && stock <= min;
           return '<tr>' +
             '<td>' + esc(p.name) + '</td>' +
-            '<td>' + esc(p.sku || '-') + '</td>' +
-            '<td>' + stock + '</td>' +
-            '<td>' + min + '</td>' +
-            '<td>' + (low ? '<span class="badge badge-danger">LOW</span>' : '<span class="badge badge-success">OK</span>') + '</td>' +
+            '<td>' + (tracked
+              ? '<span class="badge badge-success">tracked</span>'
+              : '<span class="badge badge-info">not tracked</span>') + '</td>' +
+            '<td>' + (tracked ? stock : '-') + '</td>' +
+            '<td>' + (tracked ? min : '-') + '</td>' +
+            '<td>' + (!tracked ? '<span class="text-muted">Not tracked</span>'
+              : (low ? '<span class="badge badge-danger">LOW</span>' : '<span class="badge badge-success">OK</span>')) + '</td>' +
             '<td>' +
-            '<input type="number" class="stock-input" data-stock="' + esc(p.id) + '" placeholder="+/-" step="1" style="width:90px;padding:6px 8px;border:1px solid var(--border-strong);border-radius:8px;background:var(--surface);color:var(--text)"> ' +
-            '<button class="btn btn-outline btn-small" data-apply="' + esc(p.id) + '">Apply</button>' +
+            (tracked
+              ? '<input type="number" class="stock-input" data-stock="' + esc(p.id) + '" placeholder="+/-" step="1" inputmode="numeric"> ' +
+                '<button class="btn btn-outline btn-small" data-apply="' + esc(p.id) + '">Apply</button> ' +
+                '<button class="btn btn-ghost btn-small" data-untrack="' + esc(p.id) + '">Stop</button>'
+              : '<button class="btn btn-outline btn-small" data-track="' + esc(p.id) + '">Track stock</button>') +
             '</td>' +
             '</tr>';
         })
@@ -346,7 +569,7 @@
 
       container.querySelectorAll('[data-apply]').forEach((button) => {
         button.addEventListener('click', async () => {
-          const input = container.querySelector('[data-stock="' + button.dataset.apply + '"]');
+          const input = container.querySelector('[data-stock="' + CSS.escape(button.dataset.apply) + '"]');
           const delta = Number(input?.value) || 0;
           if (!delta) return toast('Enter a positive or negative amount.', 'error');
           try {
@@ -355,6 +578,31 @@
             load();
           } catch (error) {
             toast('Could not update stock: ' + error.message, 'error');
+          }
+        });
+      });
+
+      container.querySelectorAll('[data-track]').forEach((button) => {
+        button.addEventListener('click', async () => {
+          try {
+            await window.db.updateProduct(button.dataset.track, { track_inventory: true });
+            toast('Stock tracking enabled.', 'success');
+            load();
+          } catch (error) {
+            toast('Could not enable tracking: ' + error.message, 'error');
+          }
+        });
+      });
+
+      container.querySelectorAll('[data-untrack]').forEach((button) => {
+        button.addEventListener('click', async () => {
+          if (!window.confirm('Stop tracking stock for this product?')) return;
+          try {
+            await window.db.updateProduct(button.dataset.untrack, { track_inventory: false });
+            toast('Stock tracking disabled.', 'success');
+            load();
+          } catch (error) {
+            toast('Could not disable tracking: ' + error.message, 'error');
           }
         });
       });
@@ -381,7 +629,7 @@
         ['Date', 'Category', 'Description', 'Amount', ''],
         expenses.map((e) =>
           '<tr>' +
-          '<td>' + new Date(e.expense_date || e.created_at).toLocaleDateString() + '</td>' +
+          '<td>' + new Date(e.expense_date || e.created_at).toLocaleDateString('en-IN') + '</td>' +
           '<td>' + esc(e.category) + '</td>' +
           '<td>' + esc(e.description || '-') + '</td>' +
           '<td>' + money(e.amount) + '</td>' +
@@ -502,20 +750,43 @@
 
   // ----------------------------------------------------------------- backup
 
+  async function collectBackup() {
+    const [bills, customers, products, expenses, payments, profile, categories, variants, addons] = await Promise.all([
+      window.db.getBills(),
+      window.db.getCustomers(),
+      window.db.getProducts(true),
+      window.db.getExpenses(),
+      fetchAll('payments'),
+      window.db.getBusinessProfile().catch(() => null),
+      window.db.getCategories().catch(() => []),
+      fetchAll('product_variants').catch(() => []),
+      window.db.getAddons().catch(() => [])
+    ]);
+    const items = await fetchAll('bill_items');
+    return {
+      exported_at: new Date().toISOString(),
+      profile, bills, items, payments, customers, products, categories, variants, addons, expenses
+    };
+  }
+
+  function downloadJson(data, name) {
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = name;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+  }
+
   async function backupPage() {
     const counts = $('backup-counts');
 
     const gather = async () => {
-      const [bills, customers, products, expenses, payments, profile] = await Promise.all([
-        window.db.getBills(),
-        window.db.getCustomers(),
-        window.db.getProducts(true),
-        window.db.getExpenses(),
-        fetchAll('payments'),
-        window.db.getBusinessProfile().catch(() => null)
-      ]);
-      const items = await fetchAll('bill_items');
-      return { bills, customers, products, expenses, payments, items, profile };
+      const data = await collectBackup();
+      return { ...data, bills: data.bills, items: data.items };
     };
 
     try {
@@ -526,6 +797,7 @@
           '<p><strong>Bill items:</strong> ' + data.items.length + '</p>' +
           '<p><strong>Customers:</strong> ' + data.customers.length + '</p>' +
           '<p><strong>Products:</strong> ' + data.products.length + '</p>' +
+          '<p><strong>Categories:</strong> ' + data.categories.length + '</p>' +
           '<p><strong>Payments:</strong> ' + data.payments.length + '</p>' +
           '<p><strong>Expenses:</strong> ' + data.expenses.length + '</p>';
       }
@@ -536,16 +808,7 @@
     $('export-data')?.addEventListener('click', async () => {
       try {
         const data = await gather();
-        const blob = new Blob([JSON.stringify({ exported_at: new Date().toISOString(), ...data }, null, 2)],
-          { type: 'application/json' });
-        const url = URL.createObjectURL(blob);
-        const link = document.createElement('a');
-        link.href = url;
-        link.download = 'narius-backup-' + new Date().toISOString().slice(0, 10) + '.json';
-        document.body.appendChild(link);
-        link.click();
-        link.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 2000);
+        downloadJson(data, 'narius-backup-' + new Date().toISOString().slice(0, 10) + '.json');
         toast('Backup downloaded.', 'success');
       } catch (error) {
         toast('Export failed: ' + error.message, 'error');
@@ -564,10 +827,25 @@
 
   // --------------------------------------------------------------- settings
 
+  function openModal(html) {
+    const root = $('modal-root');
+    if (!root) return;
+    root.innerHTML = '<div class="modal-backdrop" data-modal-close></div>' +
+      '<div class="modal-card" role="dialog" aria-modal="true">' + html + '</div>';
+    root.hidden = false;
+    document.body.classList.add('modal-open');
+    root.querySelectorAll('[data-modal-close]').forEach((el) => el.addEventListener('click', closeModal));
+  }
+
+  function closeModal() {
+    const root = $('modal-root');
+    if (!root) return;
+    root.hidden = true;
+    root.innerHTML = '';
+    document.body.classList.remove('modal-open');
+  }
+
   async function settingsPage() {
-    // Bind before the profile loads so an early click is never ignored. Only the
-    // three fields below are written, so saving settings cannot overwrite the
-    // business name/address.
     $('settings-form')?.addEventListener('submit', async (event) => {
       event.preventDefault();
       try {
@@ -582,6 +860,21 @@
       }
     });
 
+    $('billing-settings-form')?.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      try {
+        await window.db.saveBusinessProfile({
+          allow_walkin: $('allow-walkin-input').checked,
+          show_qr: $('show-qr-input').checked,
+          receipt_width: $('receipt-width-input').value || '80',
+          bill_footer: ($('bill-footer-input')?.value || 'Powered via NARIUS By Abhinash').trim()
+        });
+        toast('Billing preferences saved.', 'success');
+      } catch (error) {
+        toast('Could not save preferences: ' + error.message, 'error');
+      }
+    });
+
     $('password-form')?.addEventListener('submit', async (event) => {
       event.preventDefault();
       const password = $('new-password')?.value || '';
@@ -590,13 +883,80 @@
       if (password !== confirm) return toast('Passwords do not match.', 'error');
 
       try {
-        const { error } = await window.supabaseClient.auth.updateUser({ password });
+        const { error } = await client().auth.updateUser({ password });
         if (error) throw error;
         $('password-form').reset();
         toast('Password updated. Use it next time you sign in.', 'success');
       } catch (error) {
         toast('Could not update password: ' + error.message, 'error');
       }
+    });
+
+    $('delete-all-btn')?.addEventListener('click', () => {
+      openModal(
+        '<div class="modal-head"><div><h2>Delete All Business Data</h2><p>This action is permanent.</p></div>' +
+        '<button type="button" class="icon-btn" data-modal-close aria-label="Close">' + window.nariusIcon('close', 18) + '</button></div>' +
+        '<div class="danger-panel">' +
+        '<p><strong>The following will be deleted:</strong></p>' +
+        '<ul><li>All bills, bill items and payments</li><li>All customers</li><li>All products, categories, variants and add-ons</li><li>All expenses and inventory records</li></ul>' +
+        '<p>The admin account, business profile and database structure are kept.</p>' +
+        '<p class="danger-strong">This cannot be undone.</p>' +
+        '</div>' +
+        '<button type="button" class="btn btn-outline btn-block" id="danger-backup">Download a full backup first</button>' +
+        '<div class="field mt-2"><label for="delete-confirm-input">Type <strong>DELETE ALL BUSINESS DATA</strong> to confirm</label>' +
+        '<input type="text" id="delete-confirm-input" autocomplete="off" spellcheck="false"></div>' +
+        '<div class="field"><label for="delete-password">Admin password</label>' +
+        '<input type="password" id="delete-password" autocomplete="current-password"></div>' +
+        '<p class="form-error" id="delete-error" hidden></p>' +
+        '<div class="modal-foot"><button type="button" class="btn btn-ghost" data-modal-close>Cancel</button>' +
+        '<button type="button" class="btn btn-danger" id="delete-confirm-btn">Delete permanently</button></div>',
+        {}
+      );
+
+      $('danger-backup')?.addEventListener('click', async () => {
+        try {
+          const data = await collectBackup();
+          downloadJson(data, 'narius-backup-before-delete-' + new Date().toISOString().slice(0, 10) + '.json');
+          toast('Backup downloaded. Keep it somewhere safe.', 'success');
+        } catch (error) {
+          toast('Backup failed: ' + error.message, 'error');
+        }
+      });
+
+      $('delete-confirm-btn')?.addEventListener('click', async () => {
+        const phrase = ($('delete-confirm-input')?.value || '').trim();
+        const password = $('delete-password')?.value || '';
+        formError('delete-error', '');
+
+        if (phrase !== 'DELETE ALL BUSINESS DATA') {
+          return formError('delete-error', 'Type the confirmation phrase exactly as shown.');
+        }
+        if (!password) return formError('delete-error', 'Enter your admin password.');
+
+        const button = $('delete-confirm-btn');
+        button.disabled = true;
+        button.textContent = 'Deleting…';
+
+        try {
+          const { data: userData, error: userError } = await client().auth.getUser();
+          if (userError || !userData || !userData.user) throw new Error('Could not verify the signed-in admin.');
+          const { error: authError } = await client().auth.signInWithPassword({
+            email: userData.user.email,
+            password
+          });
+          if (authError) throw new Error('Password is incorrect.');
+
+          const result = await window.db.deleteAllBusinessData(phrase);
+          const deleted = (result && result.deleted) || {};
+          closeModal();
+          toast('Business data deleted: ' + Object.keys(deleted).map((k) => deleted[k] + ' ' + k).join(', '), 'success');
+          setTimeout(() => { location.href = 'dashboard.html'; }, 1600);
+        } catch (error) {
+          formError('delete-error', error.message || 'Could not delete data.');
+          button.disabled = false;
+          button.textContent = 'Delete permanently';
+        }
+      });
     });
 
     const profile = await window.db.getBusinessProfile().catch(() => null);
@@ -607,13 +967,66 @@
     };
     fill('currency-input', profile.currency || 'INR');
     fill('tax-name-input', profile.tax_name || 'GST');
-    fill('tax-rate-input', profile.default_tax_rate ?? 18);
+    fill('tax-rate-input', profile.default_tax_rate ?? 0);
+    fill('bill-footer-input', profile.bill_footer || 'Powered via NARIUS By Abhinash');
+    if ($('receipt-width-input')) $('receipt-width-input').value = String(profile.receipt_width || '80');
+    if ($('allow-walkin-input')) $('allow-walkin-input').checked = profile.allow_walkin !== false;
+    if ($('show-qr-input')) $('show-qr-input').checked = profile.show_qr !== false;
+
+    const themeLabel = $('current-theme');
+    if (themeLabel) {
+      themeLabel.textContent = document.documentElement.getAttribute('data-theme') === 'dark' ? 'Dark Mode' : 'Light Mode';
+    }
   }
 
   // -------------------------------------------------------- business profile
 
   async function businessProfilePage() {
-    // Bind first, then populate only fields the user has not already edited.
+    let profile = null;
+
+    const setLogo = (url) => {
+      const preview = $('logo-preview');
+      if (!preview) return;
+      if (url) {
+        preview.innerHTML = '<img src="' + esc(url) + '" alt="Business logo">';
+        $('logo-remove').hidden = false;
+      } else {
+        preview.innerHTML = '<span>No logo</span>';
+        $('logo-remove').hidden = true;
+      }
+    };
+
+    $('logo-input')?.addEventListener('change', async (event) => {
+      const file = event.target.files && event.target.files[0];
+      if (!file) return;
+      const status = $('logo-status');
+      try {
+        if (status) status.textContent = 'Uploading…';
+        const url = await window.db.uploadLogo(file);
+        setLogo(url);
+        if (profile) profile.business_logo_url = url;
+        if (status) status.textContent = 'Logo updated. New bills will use it.';
+        toast('Logo uploaded.', 'success');
+      } catch (error) {
+        if (status) status.textContent = 'PNG, JPG, JPEG or WebP, up to 5 MB.';
+        toast('Could not upload logo: ' + error.message, 'error');
+      }
+    });
+
+    $('logo-remove')?.addEventListener('click', async () => {
+      if (!window.confirm('Remove the business logo?')) return;
+      try {
+        await window.db.removeLogo();
+        setLogo(null);
+        if (profile) profile.business_logo_url = null;
+        const status = $('logo-status');
+        if (status) status.textContent = 'PNG, JPG, JPEG or WebP, up to 5 MB. Used on all new bills.';
+        toast('Logo removed.', 'success');
+      } catch (error) {
+        toast('Could not remove logo: ' + error.message, 'error');
+      }
+    });
+
     $('business-profile-form')?.addEventListener('submit', async (event) => {
       event.preventDefault();
       try {
@@ -630,7 +1043,7 @@
       }
     });
 
-    const profile = await window.db.getBusinessProfile().catch(() => null);
+    profile = await window.db.getBusinessProfile().catch(() => null);
     if (!profile) return;
 
     const fill = (id, value) => {
@@ -642,6 +1055,7 @@
     fill('biz-phone', profile.business_phone);
     fill('biz-email', profile.business_email);
     fill('biz-gst', profile.gst_number);
+    setLogo(profile.business_logo_url);
   }
 
   // ------------------------------------------------------- customer details
@@ -675,9 +1089,13 @@
 
     if (!container) return;
     container.innerHTML = bills.length
-      ? table(['Bill #', 'Date', 'Amount', 'Status'], bills.map((b) =>
-          '<tr><td>' + esc(b.bill_number) + '</td><td>' + new Date(b.created_at || b.bill_date).toLocaleDateString() +
-          '</td><td>' + money(b.total_amount) + '</td><td>' + badge(b.payment_status) + '</td></tr>'))
+      ? table(['Bill No.', 'Date', 'Amount', 'Status', ''], bills.map((b) =>
+          '<tr><td>' + esc(b.bill_no != null ? b.bill_no : b.bill_number) + '</td><td>' +
+          new Date(b.created_at || b.bill_date).toLocaleDateString('en-IN') +
+          '</td><td>' + money(b.total_amount) + '</td><td>' + badge(b.payment_status) + '</td>' +
+          '<td class="text-right">' + (b.public_token
+            ? '<a class="btn btn-outline btn-small" href="bill.html?token=' + encodeURIComponent(b.public_token) + '" target="_blank" rel="noopener">View</a>'
+            : '') + '</td></tr>'))
       : empty('No bills for this customer yet.');
   }
 

@@ -1,7 +1,8 @@
 // ============================================================================
 // NARIUS By Abhinash - Data layer
-// All reads/writes go through Supabase with RLS. Offline bills are queued in
-// IndexedDB and replayed when the connection returns.
+// Supabase is the single source of truth. Bill creation, bill numbering and
+// customer upserts happen inside one atomic database function so two devices
+// can never produce the same bill number or a duplicate bill.
 // ============================================================================
 
 (function () {
@@ -9,6 +10,7 @@
 
   const DB_NAME = 'NARIUSBillDB';
   const DB_VERSION = 2;
+  const BUCKET = 'business-assets';
   let dbPromise = null;
 
   const client = () => window.supabaseClient || window.supabase;
@@ -40,6 +42,8 @@
   }
 
   // ------------------------------------------------------------- IndexedDB
+  // Used only to stage a bill when the device is offline. Nothing is ever
+  // treated as final until the database function returns a bill number.
 
   function openDb() {
     if (dbPromise) return dbPromise;
@@ -98,43 +102,29 @@
   // -------------------------------------------------------------- status UI
 
   function updateOfflineStatus() {
-    const el = document.getElementById('offline-status');
-    if (!el) return;
-    el.classList.toggle('offline', !isOnline());
-    el.innerHTML = '<span class="status-dot' + (isOnline() ? '' : ' offline') + '"></span>' +
-      (isOnline() ? 'Online' : 'Offline');
+    document.querySelectorAll('#offline-status').forEach((el) => {
+      el.classList.toggle('offline', !isOnline());
+      el.innerHTML = '<span class="status-dot' + (isOnline() ? '' : ' offline') + '"></span>' +
+        (isOnline() ? 'Online' : 'Offline');
+    });
   }
 
   // ------------------------------------------------------------------ bills
 
-  async function getBills() {
+  async function getBills(limit) {
     const userId = requireUser();
-    let bills = [];
-
-    if (isOnline()) {
-      const { data, error } = await client()
-        .from('bills')
-        .select('*')
-        .eq('user_id', userId)
-        .order('created_at', { ascending: false });
-      if (error) throw error;
-      bills = data || [];
-    }
-
-    const pending = await idbGetAll('pending_bills');
-    const offlineBills = pending
-      .filter((row) => !row.user_id || row.user_id === userId)
-      .map((row) => ({ ...row.bill, _offline: true }));
-
-    return offlineBills.concat(bills);
+    let query = client()
+      .from('bills')
+      .select('*')
+      .eq('user_id', userId)
+      .order('created_at', { ascending: false });
+    if (limit) query = query.limit(limit);
+    const { data, error } = await query;
+    if (error) throw error;
+    return data || [];
   }
 
   async function getBillItems(billId) {
-    if (String(billId).startsWith('offline-') || String(billId).length < 30) {
-      const pending = await idbGetAll('pending_bills');
-      const match = pending.find((row) => row.bill.id === billId);
-      if (match) return match.items;
-    }
     const { data, error } = await client()
       .from('bill_items')
       .select('*')
@@ -144,166 +134,35 @@
     return data || [];
   }
 
-  function nextBillNumber() {
-    const now = new Date();
-    const pad = (n, len) => String(n).padStart(len, '0');
-    const stamp = now.getFullYear() + pad(now.getMonth() + 1, 2) + pad(now.getDate(), 2) +
-      pad(now.getHours(), 2) + pad(now.getMinutes(), 2) + pad(now.getSeconds(), 2);
-    const suffix = Math.floor(Math.random() * 900 + 100);
-    return 'NARIUS-' + stamp + '-' + suffix;
-  }
-
-  async function adjustStock(productId, delta) {
-    const userId = requireUser();
-    const { data: product, error } = await client()
-      .from('products')
-      .select('id, stock_quantity')
-      .eq('id', productId)
-      .eq('user_id', userId)
-      .single();
+  async function getBillFull(billId) {
+    const { data, error } = await client().rpc('narius_bill_json', { p_bill_id: billId });
     if (error) throw error;
-
-    const current = Number(product.stock_quantity) || 0;
-    const next = current + Number(delta);
-    if (next < 0) throw new Error('Not enough stock for this product.');
-
-    const { error: updateError } = await client()
-      .from('products')
-      .update({ stock_quantity: next })
-      .eq('id', productId)
-      .eq('user_id', userId);
-    if (updateError) throw updateError;
-    return next;
+    return data;
   }
 
-  async function createBillTransaction(billInput, items, payments) {
+  async function getPublicBill(token) {
+    const clean = String(token || '').trim();
+    if (!clean) throw new Error('Missing bill token.');
+    const { data, error } = await client().rpc('get_public_bill', { p_token: clean });
+    if (error) throw error;
+    if (!data) throw new Error('This bill link is invalid or no longer available.');
+    return data;
+  }
+
+  // All writes for one bill happen inside this single database transaction.
+  async function createBillAtomic(payload) {
     const userId = requireUser();
-    const billId = billInput.id || uuid();
-    const bill = {
-      ...billInput,
-      id: billId,
-      user_id: userId,
-      bill_number: billInput.bill_number || nextBillNumber(),
-      bill_date: billInput.bill_date || new Date().toISOString(),
-      is_synced: true
-    };
-    delete bill._offline;
-
     if (!isOnline()) {
-      const queued = { id: billId, bill, items, payments, created_at: new Date().toISOString() };
-      await idbPut('pending_bills', queued);
-      return { ...bill, is_synced: false, _offline: true };
+      throw new Error('You are offline. Reconnect to generate the bill; your cart is kept.');
     }
-
-    const processed = [];
-    let customerUpdated = false;
-    let customerSnapshot = null;
-
-    try {
-      const { data: savedBill, error: billError } = await client()
-        .from('bills')
-        .insert(bill)
-        .select()
-        .single();
-      if (billError) throw billError;
-
-      const rows = items.map((item) => ({
-        bill_id: billId,
-        product_id: item.product_id || null,
-        product_name: item.product_name,
-        hsn_code: item.hsn_code || null,
-        quantity: Number(item.quantity) || 1,
-        unit: item.unit || 'pcs',
-        unit_price: Number(item.unit_price) || 0,
-        discount_amount: Number(item.discount_amount) || 0,
-        discount_type: item.discount_type || 'fixed',
-        tax_rate: Number(item.tax_rate) || 0,
-        tax_amount: Number(item.tax_amount) || 0,
-        total: Number(item.total) || 0
-      }));
-
-      if (rows.length) {
-        const { error: itemsError } = await client().from('bill_items').insert(rows);
-        if (itemsError) throw itemsError;
-      }
-
-      for (const row of rows) {
-        if (!row.product_id) continue;
-        await adjustStock(row.product_id, -row.quantity);
-        processed.push(row);
-      }
-
-      if (payments && payments.length) {
-        const paymentRows = payments.map((p) => ({
-          user_id: userId,
-          bill_id: billId,
-          amount: Number(p.amount) || 0,
-          method: p.method,
-          upi_transaction_id: p.upi_transaction_id || null,
-          card_last_four: p.card_last_four || null,
-          notes: p.notes || null
-        }));
-        const { error: payError } = await client().from('payments').insert(paymentRows);
-        if (payError) throw payError;
-      }
-
-      if (bill.customer_id) {
-        const { data: customer } = await client()
-          .from('customers')
-          .select('id, total_purchases, outstanding_balance')
-          .eq('id', bill.customer_id)
-          .eq('user_id', userId)
-          .single();
-
-        if (customer) {
-          customerSnapshot = customer;
-          const credit = payments
-            .filter((p) => p.method === 'credit')
-            .reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
-
-          const { error: custError } = await client()
-            .from('customers')
-            .update({
-              total_purchases: (Number(customer.total_purchases) || 0) + (Number(bill.total_amount) || 0),
-              outstanding_balance: (Number(customer.outstanding_balance) || 0) + credit
-            })
-            .eq('id', bill.customer_id)
-            .eq('user_id', userId);
-          if (custError) throw custError;
-          customerUpdated = true;
-        }
-      }
-
-      return savedBill;
-    } catch (error) {
-      // Roll back everything that already landed.
-      try {
-        for (const row of processed) await adjustStock(row.product_id, row.quantity);
-      } catch (_) {}
-
-      if (customerUpdated && customerSnapshot) {
-        try {
-          await client()
-            .from('customers')
-            .update({
-              total_purchases: customerSnapshot.total_purchases,
-              outstanding_balance: customerSnapshot.outstanding_balance
-            })
-            .eq('id', customerSnapshot.id)
-            .eq('user_id', userId);
-        } catch (_) {}
-      }
-
-      try {
-        await client().from('bills').delete().eq('id', billId).eq('user_id', userId);
-      } catch (_) {}
-
-      throw error;
-    }
-  }
-
-  async function createBill(billData) {
-    return createBillTransaction(billData, [], []);
+    const body = {
+      ...payload,
+      user_id: userId,
+      client_token: payload.client_token || uuid()
+    };
+    const { data, error } = await client().rpc('create_bill_atomic', { p_payload: body });
+    if (error) throw error;
+    return data;
   }
 
   async function updateBill(id, updates) {
@@ -321,20 +180,8 @@
 
   async function deleteBill(id) {
     const userId = requireUser();
-    const items = await getBillItems(id);
-    for (const item of items) {
-      if (item.product_id) {
-        try { await adjustStock(item.product_id, Number(item.quantity) || 0); } catch (_) {}
-      }
-    }
     const { error } = await client().from('bills').delete().eq('id', id).eq('user_id', userId);
     if (error) throw error;
-  }
-
-  async function createBillItem(itemData) {
-    const { data, error } = await client().from('bill_items').insert(itemData).select().single();
-    if (error) throw error;
-    return data;
   }
 
   // -------------------------------------------------------------- customers
@@ -354,19 +201,50 @@
     const userId = requireUser();
     const term = String(query || '').trim();
     if (!term) return [];
-    const safe = term.replace(/[%,()]/g, '');
+    const safe = term.replace(/[%,()*]/g, ' ').trim();
+    if (!safe) return [];
     const { data, error } = await client()
       .from('customers')
       .select('*')
       .eq('user_id', userId)
       .or('name.ilike.%' + safe + '%,phone.ilike.%' + safe + '%')
-      .limit(10);
+      .order('total_purchases', { ascending: false })
+      .limit(8);
     if (error) throw error;
-    return data || [];
+    return (data || []).filter((c) => c.name !== '[deleted]');
+  }
+
+  async function findCustomerByPhone(phone) {
+    const userId = requireUser();
+    const value = String(phone || '').trim();
+    if (!value) return null;
+    const { data, error } = await client()
+      .from('customers')
+      .select('*')
+      .eq('user_id', userId)
+      .eq('phone', value)
+      .limit(1);
+    if (error) throw error;
+    return (data && data[0]) || null;
   }
 
   async function createCustomer(customerData) {
     const userId = requireUser();
+    const phone = String(customerData.phone || '').trim();
+    if (phone) {
+      const existing = await findCustomerByPhone(phone);
+      if (existing) {
+        const { data, error } = await client()
+          .from('customers')
+          .update({ name: customerData.name || existing.name, address: customerData.address ?? existing.address })
+          .eq('id', existing.id)
+          .eq('user_id', userId)
+          .select()
+          .single();
+        if (error) throw error;
+        return data;
+      }
+    }
     const { data, error } = await client()
       .from('customers')
       .insert({ ...customerData, user_id: userId })
@@ -404,14 +282,14 @@
     const userId = requireUser();
     const term = String(query || '').trim();
     if (!term) return [];
-    const safe = term.replace(/[%,()]/g, '');
+    const safe = term.replace(/[%,()*]/g, ' ').trim();
     const { data, error } = await client()
       .from('products')
       .select('*')
       .eq('user_id', userId)
       .eq('is_active', true)
       .or('name.ilike.%' + safe + '%,barcode.ilike.%' + safe + '%,sku.ilike.%' + safe + '%')
-      .limit(10);
+      .limit(12);
     if (error) throw error;
     return data || [];
   }
@@ -444,6 +322,130 @@
     return updateProduct(id, { is_active: false });
   }
 
+  // ------------------------------------------------------------- categories
+
+  async function getCategories() {
+    const userId = requireUser();
+    const { data, error } = await client()
+      .from('categories')
+      .select('*')
+      .eq('user_id', userId)
+      .order('sort_order', { ascending: true })
+      .order('name', { ascending: true });
+    if (error) throw error;
+    return data || [];
+  }
+
+  async function createCategory(name, sortOrder) {
+    const userId = requireUser();
+    const clean = String(name || '').trim();
+    if (!clean) throw new Error('Category name is required.');
+    const { data, error } = await client()
+      .from('categories')
+      .insert({ user_id: userId, name: clean, sort_order: Number(sortOrder) || 0 })
+      .select()
+      .single();
+    if (error) throw error;
+    return data;
+  }
+
+  async function updateCategory(id, updates) {
+    const userId = requireUser();
+    const { data, error } = await client()
+      .from('categories')
+      .update(updates)
+      .eq('id', id)
+      .eq('user_id', userId)
+      .select()
+      .single();
+    if (error) throw error;
+    return data;
+  }
+
+  async function deleteCategory(id) {
+    const userId = requireUser();
+    const { error } = await client().from('categories').delete().eq('id', id).eq('user_id', userId);
+    if (error) throw error;
+  }
+
+  // --------------------------------------------------------------- variants
+
+  async function getVariants(productId) {
+    const userId = requireUser();
+    let query = client().from('product_variants').select('*').eq('user_id', userId);
+    if (productId) query = query.eq('product_id', productId);
+    const { data, error } = await query.order('sort_order', { ascending: true });
+    if (error) throw error;
+    return data || [];
+  }
+
+  async function saveVariants(productId, variants) {
+    const userId = requireUser();
+    const rows = (variants || [])
+      .map((v, index) => ({
+        user_id: userId,
+        product_id: productId,
+        name: String(v.name || '').trim(),
+        price: Number(v.price) || 0,
+        is_default: index === 0,
+        sort_order: index,
+        is_active: true
+      }))
+      .filter((v) => v.name);
+    const { error: delError } = await client()
+      .from('product_variants')
+      .delete()
+      .eq('user_id', userId)
+      .eq('product_id', productId);
+    if (delError) throw delError;
+    if (!rows.length) return [];
+    const { data, error } = await client().from('product_variants').insert(rows).select();
+    if (error) throw error;
+    return data || [];
+  }
+
+  // ----------------------------------------------------------------- addons
+
+  async function getAddons() {
+    const userId = requireUser();
+    const [groups, options] = await Promise.all([
+      client().from('addons').select('*').eq('user_id', userId).eq('is_active', true).order('sort_order'),
+      client().from('addon_options').select('*').eq('user_id', userId).eq('is_active', true).order('sort_order')
+    ]);
+    if (groups.error) throw groups.error;
+    if (options.error) throw options.error;
+    const byGroup = {};
+    (options.data || []).forEach((opt) => {
+      (byGroup[opt.addon_id] = byGroup[opt.addon_id] || []).push(opt);
+    });
+    return (groups.data || []).map((group) => ({
+      ...group,
+      options: (byGroup[group.id] || []).sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0))
+    }));
+  }
+
+  // One round of parallel reads powers the whole POS catalogue.
+  async function getCatalog() {
+    const [products, categories, variants, addons] = await Promise.all([
+      getProducts(false),
+      getCategories(),
+      getVariants(),
+      getAddons()
+    ]);
+    const variantsByProduct = {};
+    variants.forEach((v) => {
+      (variantsByProduct[v.product_id] = variantsByProduct[v.product_id] || []).push(v);
+    });
+    const categoryById = {};
+    categories.forEach((c) => { categoryById[c.id] = c; });
+    const normalized = products.map((p) => ({
+      ...p,
+      category_name: (categoryById[p.category_id] && categoryById[p.category_id].name) || p.category || 'Uncategorised',
+      variants: variantsByProduct[p.id] || []
+    }));
+    return { products: normalized, categories, addons, variants };
+  }
+
   // --------------------------------------------------------------- payments
 
   async function getPaymentsForBill(billId) {
@@ -456,15 +458,27 @@
     return data || [];
   }
 
-  async function createPayment(paymentData) {
+  // ---------------------------------------------------------------- stock
+
+  async function adjustStock(productId, delta) {
     const userId = requireUser();
-    const { data, error } = await client()
-      .from('payments')
-      .insert({ ...paymentData, user_id: userId })
-      .select()
+    const { data: product, error } = await client()
+      .from('products')
+      .select('id, stock_quantity')
+      .eq('id', productId)
+      .eq('user_id', userId)
       .single();
     if (error) throw error;
-    return data;
+    const current = Number(product.stock_quantity) || 0;
+    const next = current + Number(delta);
+    if (next < 0) throw new Error('Not enough stock for this product.');
+    const { error: updateError } = await client()
+      .from('products')
+      .update({ stock_quantity: next })
+      .eq('id', productId)
+      .eq('user_id', userId);
+    if (updateError) throw updateError;
+    return next;
   }
 
   // --------------------------------------------------------------- expenses
@@ -512,13 +526,75 @@
 
   async function saveBusinessProfile(profileData) {
     const userId = requireUser();
-    // business_profiles has a unique index on user_id, so this is one atomic
-    // statement and cannot create duplicate profiles.
     const { data, error } = await client()
       .from('business_profiles')
       .upsert({ ...profileData, user_id: userId }, { onConflict: 'user_id' })
       .select()
       .single();
+    if (error) throw error;
+    return data;
+  }
+
+  function extensionFor(file) {
+    const type = String(file && file.type || '').toLowerCase();
+    if (type === 'image/png') return 'png';
+    if (type === 'image/webp') return 'webp';
+    if (type === 'image/jpeg' || type === 'image/jpg') return 'jpg';
+    const name = String(file && file.name || '');
+    const match = name.match(/\.([a-z0-9]+)$/i);
+    return match ? match[1].toLowerCase() : 'png';
+  }
+
+  async function uploadImage(file, folder) {
+    const userId = requireUser();
+    if (!file) throw new Error('Choose an image first.');
+    if (!/^image\/(png|jpe?g|webp)$/i.test(file.type || '')) {
+      throw new Error('Use a PNG, JPG, JPEG or WebP image.');
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      throw new Error('Image must be 5 MB or smaller.');
+    }
+    const ext = extensionFor(file);
+    const path = userId + '/' + (folder || 'images') + '/' + uuid() + '.' + ext;
+    const { error } = await client().storage.from(BUCKET).upload(path, file, {
+      cacheControl: '31536000',
+      upsert: false,
+      contentType: file.type
+    });
+    if (error) throw error;
+    const { data } = client().storage.from(BUCKET).getPublicUrl(path);
+    return data.publicUrl;
+  }
+
+  async function removeImage(url) {
+    if (!url) return;
+    const marker = '/object/public/' + BUCKET + '/';
+    const index = String(url).indexOf(marker);
+    if (index === -1) return;
+    const path = decodeURIComponent(String(url).slice(index + marker.length).split('?')[0]);
+    await client().storage.from(BUCKET).remove([path]);
+  }
+
+  async function uploadLogo(file) {
+    const url = await uploadImage(file, 'logo');
+    await saveBusinessProfile({ business_logo_url: url });
+    return url;
+  }
+
+  async function removeLogo() {
+    const profile = await getBusinessProfile();
+    if (profile && profile.business_logo_url) {
+      try { await removeImage(profile.business_logo_url); } catch (_) {}
+    }
+    await saveBusinessProfile({ business_logo_url: null });
+  }
+
+  // ------------------------------------------------------- business reset
+
+  async function deleteAllBusinessData(confirmation) {
+    const { data, error } = await client().rpc('delete_all_business_data', {
+      p_confirm: String(confirmation || '')
+    });
     if (error) throw error;
     return data;
   }
@@ -529,14 +605,12 @@
     if (!isOnline()) return { synced: 0 };
     const userId = uid();
     if (!userId) return { synced: 0 };
-
     const pending = await idbGetAll('pending_bills');
     let synced = 0;
-
     for (const row of pending) {
       if (row.user_id && row.user_id !== userId) continue;
       try {
-        await createBillTransaction(row.bill, row.items, row.payments);
+        await createBillAtomic({ ...row.payload, client_token: row.payload.client_token || row.id });
         await idbDelete('pending_bills', row.id);
         synced++;
       } catch (error) {
@@ -544,6 +618,17 @@
       }
     }
     return { synced };
+  }
+
+  async function queueBill(payload) {
+    const id = payload.client_token || uuid();
+    await idbPut('pending_bills', {
+      id,
+      user_id: uid(),
+      payload: { ...payload, client_token: id },
+      created_at: new Date().toISOString()
+    });
+    return id;
   }
 
   async function pendingBillCount() {
@@ -564,44 +649,60 @@
   // ------------------------------------------------------------------ export
 
   window.db = {
+    BUCKET,
     initOfflineDB: openDb,
     isOnline,
     updateOfflineStatus,
     getCurrentUserId: uid,
     uuid,
-    nextBillNumber,
     // bills
     getBills,
-    createBill,
-    createBillTransaction,
+    getBillItems,
+    getBillFull,
+    getPublicBill,
+    createBillAtomic,
     updateBill,
     deleteBill,
-    getBillItems,
-    createBillItem,
-    // stock / products
-    adjustStock,
-    updateProductStock: adjustStock,
+    // customers
+    getCustomers,
+    searchCustomers,
+    findCustomerByPhone,
+    createCustomer,
+    updateCustomer,
+    // catalogue
     getProducts,
     searchProducts,
     createProduct,
     updateProduct,
     deleteProduct,
-    // customers
-    getCustomers,
-    searchCustomers,
-    createCustomer,
-    updateCustomer,
+    getCategories,
+    createCategory,
+    updateCategory,
+    deleteCategory,
+    getVariants,
+    saveVariants,
+    getAddons,
+    getCatalog,
+    // stock
+    adjustStock,
+    updateProductStock: adjustStock,
     // payments
-    createPayment,
     getPaymentsForBill,
     // expenses
     getExpenses,
     createExpense,
     deleteExpense,
-    // profile
+    // profile + storage
     getBusinessProfile,
     saveBusinessProfile,
+    uploadImage,
+    removeImage,
+    uploadLogo,
+    removeLogo,
+    // destructive
+    deleteAllBusinessData,
     // offline
+    queueBill,
     syncOfflineData,
     pendingBillCount
   };
