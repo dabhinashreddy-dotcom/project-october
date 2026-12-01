@@ -30,6 +30,8 @@
     image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-5-5L5 21"/>',
     check: '<path d="m5 13 4 4L19 7"/>',
     arrowRight: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+    orders: '<path d="M9 5h10a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H9"/><path d="M3 9h6M3 13h6M3 17h6"/><path d="M13 9h4M13 13h4"/>',
+    kitchen: '<path d="M6 14a6 6 0 0 1 12 0"/><path d="M4 14h16v3a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-3z"/><path d="M8 14V8a4 4 0 0 1 8 0v6"/><path d="M7 21h10"/>',
     tag: '<path d="M20.6 13.4 12 22l-9-9V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.2"/>'
   };
 

@@ -7,17 +7,31 @@ Live: <https://nariusbyabhinash.netlify.app/>
 
 ## Features
 
-- **Billing / POS** — product search by name, SKU or barcode, per-line quantity and
-  discount, GST per product, cash / UPI / card / credit / split payments.
-- **Customers** — purchase totals, outstanding credit, per-customer bill history.
+- **Billing / POS** — product search by name, SKU or barcode, per-line quantity,
+  variants, add-ons and kitchen notes, GST per product, cash / UPI / card /
+  credit / split payments, dine-in or takeaway with an optional table number.
+- **Orders** — hold an order, resume it later, or save it without a bill.
+  Unbilled orders never receive a bill number and never count as revenue.
+- **Kitchen (KOT)** — priced-free kitchen tickets with their own numbering,
+  statuses (new / preparing / ready / completed), reprint labels, additional
+  batches and a separate kitchen printer workflow. KOT modes: KOT first, KOT
+  with bill, or KOT only.
+- **Sales history** — paged and searchable, edit or cancel a bill with a reason,
+  full audit trail, stock/customer reversal, soft cancellation only.
+- **Analytics** — date presets and custom ranges, payment-method breakup with
+  split allocation, sales trend, dine-in vs takeaway, top products, categories,
+  kitchen activity, refunds and CSV export. Cancelled bills and unbilled orders
+  are excluded from revenue.
+- **Customers** — phone-first lookup, purchase totals, outstanding credit,
+  per-customer bill history.
 - **Products & inventory** — catalogue, stock levels, minimum-stock alerts, stock
   adjustments, soft-delete (deactivate) so old bills stay intact.
-- **Expenses & analytics** — monthly expenses, sales totals, average bill, top
-  products, monthly trend.
-- **Invoices** — 80 mm PDF receipt via jsPDF and a WhatsApp share link.
-- **Offline mode** — bills created offline are queued in IndexedDB and replayed when
-  the connection returns.
-- **Backup** — one-click JSON export of all business data.
+- **Invoices** — 58 mm / 80 mm PDF and thermal receipt with logo, GST breakup,
+  split payments, secure QR and a customer bill page. See
+  [PRINTING-GUIDE.md](PRINTING-GUIDE.md).
+- **Offline mode** — bills created offline are queued in IndexedDB and replayed
+  when the connection returns.
+- **Backup** — one-click JSON export of bills, orders, KOTs, audits and more.
 - **Dark / light theme**, responsive down to phone widths, installable PWA.
 
 ## Stack
@@ -34,31 +48,39 @@ Live: <https://nariusbyabhinash.netlify.app/>
 ```
 index.html                 login page (Admin ID + password, show/hide toggle)
 dashboard.html             overview + recent sales
-billing.html               POS / new bill
-sales.html                 bill history, PDF + WhatsApp per bill
+billing.html               POS / new bill, orders, KOT actions
+orders.html                held / saved orders (not revenue)
+kots.html                  kitchen ticket history and statuses
+sales.html                 paged bill history, edit, cancel, audit
 customers.html             customer list + add form
 customer-details.html      one customer's bills
 products.html              product catalogue + editor
 inventory.html             stock levels + adjustments
 expenses.html              expense tracker
-analytics.html             sales / product / monthly reports
+analytics.html             range reports, payment breakup, charts, CSV
 backup.html                JSON export + offline queue
-settings.html              theme, currency, tax, password change
+settings.html              theme, tax, KOT mode, printers, password
 business-profile.html      invoice header details
 invoice-customization.html receipt preview
 
 css/style.css              full light/dark responsive stylesheet
 js/supabase-client.js      Supabase client (publishable key only)
-js/login.js                auth guard, login, password toggle, theme
-js/db.js                   data layer, RLS queries, offline queue
-js/billing.js              POS logic
+js/login.js                auth guard, login, theme, nav injection
+js/db.js                   data layer, RLS queries, orders/KOT/analytics
+js/billing.js              POS, orders, KOT and bill flow
 js/dashboard.js            dashboard widgets
-js/pages.js                controllers for the remaining pages
-js/pdf-generator.js        jsPDF receipt
+js/pages.js                controllers for sales, analytics and the rest
+js/pdf-generator.js        jsPDF receipt with logo normalisation
+js/receipt.js              shared on-screen receipt markup
+js/print.js                KOT printing through a hidden iframe
+js/orders.js               held / saved order list
+js/kots.js                 kitchen ticket history
+js/bill-view.js            customer QR bill page
 js/whatsapp.js             WhatsApp share
 sw.js                      service worker (network-first)
 supabase/schema.sql        reference schema + RLS policies
 supabase/AUTH-SETUP.md     admin creation / rotation
+PRINTING-GUIDE.md          printer setup and limitations
 ```
 
 ## Authentication model

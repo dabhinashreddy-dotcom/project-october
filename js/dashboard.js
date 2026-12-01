@@ -38,13 +38,14 @@
         window.db.getExpenses()
       ]);
 
-      const totalSales = bills.reduce((sum, bill) => sum + (Number(bill.total_amount) || 0), 0);
+      const totalSales = bills.reduce((sum, bill) => sum + (bill.voided_at ? 0 : (Number(bill.total_amount) || 0)), 0);
+      const activeBills = bills.filter((bill) => !bill.voided_at);
       const outstanding = customers.reduce((sum, customer) => sum + (Number(customer.outstanding_balance) || 0), 0);
       const lowStock = products.filter((p) => p.is_active !== false && p.track_inventory === true &&
         (Number(p.stock_quantity) || 0) <= (Number(p.min_stock_level) || 0));
 
       setText('stat-sales', money(totalSales));
-      setText('stat-bills', String(bills.length));
+      setText('stat-bills', String(activeBills.length));
       setText('stat-customers', String(customers.length));
       setText('stat-outstanding', money(outstanding));
 
@@ -76,12 +77,12 @@
 
       if (!container) return;
 
-      if (!bills.length) {
+      if (!activeBills.length) {
         container.innerHTML = '<p class="empty-state">No sales yet. Start billing!</p>';
         return;
       }
 
-      const rows = bills.slice(0, 10).map((bill) => {
+      const rows = activeBills.slice(0, 10).map((bill) => {
         const status = String(bill.payment_status || 'pending');
         const badge = status === 'paid' ? 'badge-success' : (status === 'partial' ? 'badge-warning' : 'badge-danger');
         return '<tr>' +

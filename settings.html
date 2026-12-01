@@ -82,9 +82,30 @@
                 <label for="bill-footer-input">Bill footer text</label>
                 <input type="text" id="bill-footer-input" maxlength="80" placeholder="Powered via NARIUS By Abhinash">
               </div>
+              <div class="form-group">
+                <label for="kot-mode-input">Kitchen order (KOT) mode</label>
+                <select id="kot-mode-input">
+                  <option value="before_bill">KOT first, then bill</option>
+                  <option value="with_bill">KOT and bill together</option>
+                  <option value="kot_only">KOT only — bill later from Orders</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="cafe-menu-url-input">Café / menu URL</label>
+                <input type="url" id="cafe-menu-url-input" maxlength="300" placeholder="https://yourcafe.example.com">
+              </div>
+              <div class="form-group">
+                <label for="receipt-printer-input">Receipt printer label</label>
+                <input type="text" id="receipt-printer-input" maxlength="60" placeholder="e.g. Counter thermal 80mm">
+              </div>
+              <div class="form-group">
+                <label for="kot-printer-input">Kitchen printer label</label>
+                <input type="text" id="kot-printer-input" maxlength="60" placeholder="e.g. Kitchen thermal 80mm">
+              </div>
             </div>
             <label class="check-row"><input type="checkbox" id="allow-walkin-input" checked><span>Allow walk-in customers without a phone number</span></label>
             <label class="check-row"><input type="checkbox" id="show-qr-input" checked><span>Show the secure bill QR code on receipts</span></label>
+            <p class="field-hint mt-2">Browsers cannot select a printer silently. A print dialog opens for the receipt and for each KOT. The labels above are for your staff reference. Read the <a href="PRINTING-GUIDE.md" target="_blank" rel="noopener">printer setup guide</a>.</p>
             <button class="btn btn-primary mt-2" type="submit">Save Billing Preferences</button>
           </form>
         </div>

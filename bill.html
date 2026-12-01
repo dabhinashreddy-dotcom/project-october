@@ -2,34 +2,33 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Bill - NARIUS By Abhinash</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Your Bill - NARIUS By Abhinash</title>
   <meta name="theme-color" content="#F5D76E">
+  <meta name="robots" content="noindex, nofollow">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="css/style.css">
-  <script>try{var t=localStorage.getItem('narius_theme');if(!t){t=window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';}document.documentElement.setAttribute('data-theme',t);}catch(e){}</script>
 </head>
-<body class="bill-page">
-  <div class="bill-toolbar no-print">
-    <div class="bill-toolbar-inner">
-      <a class="btn btn-ghost btn-small" href="javascript:history.length>1?history.back():location.assign('sales.html')">Back</a>
-      <div class="bill-toolbar-actions">
-        <div class="width-toggle" role="group" aria-label="Receipt width">
-          <button type="button" data-width="58" class="active">58 mm</button>
-          <button type="button" data-width="80">80 mm</button>
-        </div>
-        <button type="button" class="btn btn-outline btn-small" id="copy-bill-link">Copy Link</button>
-        <button type="button" class="btn btn-outline btn-small" id="download-pdf">Download PDF</button>
-        <button type="button" class="btn btn-primary btn-small" id="print-bill">Print</button>
+<body class="bill-page customer-bill-page">
+  <main class="customer-bill-main">
+    <div class="customer-bill-stage">
+      <div id="receipt" class="customer-receipt-wrap">
+        <p class="empty-state">Loading your bill…</p>
       </div>
-    </div>
-  </div>
 
-  <main class="bill-stage">
-    <div class="receipt" id="receipt" data-width="80">
-      <p class="empty-state">Loading bill…</p>
+      <button type="button" class="btn customer-download" id="download-bill" disabled>
+        <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></svg>
+        DOWNLOAD BILL
+      </button>
+
+      <section class="customer-cafe" aria-label="Cafe">
+        <p class="customer-cafe-label">Visit our cafe</p>
+        <a class="customer-cafe-url" id="cafe-url" href="https://greatbelgiumwaffle.netlify.app/" target="_blank" rel="noopener">greatbelgiumwaffle.netlify.app</a>
+        <a class="btn customer-menu" id="view-menu" href="https://greatbelgiumwaffle.netlify.app/" target="_blank" rel="noopener">VIEW MENU</a>
+      </section>
+
+      <p class="bill-error" id="bill-error" hidden></p>
     </div>
-    <p class="bill-error" id="bill-error" hidden></p>
   </main>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -37,9 +36,9 @@
   <script src="js/qrcode.min.js"></script>
   <script src="js/qr.js"></script>
   <script src="js/supabase-client.js"></script>
-  <script src="js/icons.js"></script>
   <script src="js/db.js"></script>
   <script src="js/pdf-generator.js"></script>
+  <script src="js/receipt.js"></script>
   <script src="js/bill-view.js"></script>
 </body>
 </html>

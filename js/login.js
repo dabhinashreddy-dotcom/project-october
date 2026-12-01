@@ -122,6 +122,39 @@
     });
   }
 
+  // Keep every page's sidebar consistent without editing twelve HTML files.
+  // Pages that already contain the link are left untouched.
+  function injectNav() {
+    const nav = document.querySelector('.sidebar-nav');
+    if (!nav) return;
+    const exists = (href) => Array.from(nav.querySelectorAll('a'))
+      .some((a) => (a.getAttribute('href') || '').toLowerCase() === href);
+    let anchor = Array.from(nav.querySelectorAll('a'))
+      .find((a) => (a.getAttribute('href') || '').toLowerCase() === 'billing.html');
+    if (!anchor) return;
+
+    const items = [
+      ['orders.html', 'orders', 'Orders'],
+      ['kots.html', 'kitchen', 'Kitchen (KOT)']
+    ];
+    items.forEach(([href, icon, label]) => {
+      if (exists(href)) return;
+      const li = document.createElement('li');
+      const a = document.createElement('a');
+      a.href = href;
+      const span = document.createElement('span');
+      span.className = 'nav-icon';
+      span.setAttribute('data-icon', icon);
+      a.appendChild(span);
+      a.appendChild(document.createTextNode(' ' + label));
+      li.appendChild(a);
+      anchor.parentNode.insertBefore(li, anchor.nextSibling);
+      anchor = a;
+    });
+    if (typeof window.nariusHydrateIcons === 'function') window.nariusHydrateIcons(nav);
+    if (typeof window.nariusHydrateIcons === 'function') window.nariusHydrateIcons(document);
+  }
+
   function initMobileNav() {
     const sidebar = document.querySelector('.sidebar');
     const toggle = document.getElementById('nav-toggle');
@@ -385,6 +418,7 @@
 
   window.initProtectedPage = async function () {
     window.initTheme();
+    injectNav();
     initMobileNav();
     markActiveNav();
     registerServiceWorker();

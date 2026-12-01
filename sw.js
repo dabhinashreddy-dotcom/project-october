@@ -4,13 +4,16 @@
 // cache only as an offline fallback.
 // ============================================================================
 
-const CACHE_NAME = 'narius-v5';
+const CACHE_NAME = 'narius-v7';
 const CORE = [
   './',
   './index.html',
   './dashboard.html',
   './billing.html',
+  './orders.html',
+  './kots.html',
   './sales.html',
+  './analytics.html',
   './products.html',
   './customers.html',
   './inventory.html',
@@ -26,6 +29,10 @@ const CORE = [
   './js/dashboard.js',
   './js/bill-view.js',
   './js/pdf-generator.js',
+  './js/receipt.js',
+  './js/print.js',
+  './js/orders.js',
+  './js/kots.js',
   './js/whatsapp.js',
   './js/pages.js',
   './js/qrcode.min.js',
@@ -66,7 +73,9 @@ self.addEventListener('fetch', (event) => {
 
   if (networkFirst) {
     event.respondWith(
-      fetch(request)
+      // Bypass the browser HTTP cache as well, so a deploy is picked up on the
+      // next load instead of after the previous response expires.
+      fetch(request, { cache: 'no-store' })
         .then((response) => {
           if (response && response.ok) {
             const copy = response.clone();

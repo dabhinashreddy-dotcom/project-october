@@ -33,6 +33,8 @@
         <ul class="sidebar-nav">
           <li><a href="dashboard.html"><span class="nav-icon" data-icon="dashboard"></span> Dashboard</a></li>
           <li><a href="billing.html" class="active"><span class="nav-icon" data-icon="billing"></span> New Billing</a></li>
+          <li><a href="orders.html"><span class="nav-icon" data-icon="orders"></span> Orders</a></li>
+          <li><a href="kots.html"><span class="nav-icon" data-icon="kitchen"></span> Kitchen (KOT)</a></li>
           <li><a href="sales.html"><span class="nav-icon" data-icon="sales"></span> Sales History</a></li>
           <li><a href="customers.html"><span class="nav-icon" data-icon="customers"></span> Customers</a></li>
           <li><a href="products.html"><span class="nav-icon" data-icon="products"></span> Products</a></li>
@@ -49,13 +51,21 @@
         <header class="page-header pos-header">
           <div>
             <h1>New Bill</h1>
-            <p>Pick a customer, tap products, take payment.</p>
+            <p>Build the order, send it to the kitchen, then take payment.</p>
           </div>
           <div class="pos-header-actions">
+            <button class="btn btn-outline btn-small" id="held-orders-btn" type="button">
+              Held orders <span class="count-badge" id="held-count">0</span>
+            </button>
             <span class="pos-bill-label">Bill No. <strong id="next-bill-label">Auto</strong></span>
             <button class="btn btn-outline btn-small" id="new-bill-top" type="button">New Bill</button>
           </div>
         </header>
+
+        <div class="active-order-banner" id="active-order-banner" hidden>
+          <span id="active-order-text">Resumed order</span>
+          <button class="link-btn" id="active-order-close" type="button">Close order</button>
+        </div>
 
         <div class="pos-layout">
           <!-- Catalogue -->
@@ -76,20 +86,42 @@
           <!-- Cart -->
           <aside class="pos-cart" id="pos-cart" aria-label="Current bill">
             <div class="cart-scroll">
+              <section class="cart-block">
+                <div class="cart-block-head">
+                  <h2>Order</h2>
+                  <span class="cart-hint" id="order-hint">Dine-in</span>
+                </div>
+                <div class="order-type-toggle" id="order-type-toggle" role="group" aria-label="Order type">
+                  <button type="button" class="order-type-btn active" data-order-type="dine_in">Dine-in</button>
+                  <button type="button" class="order-type-btn" data-order-type="takeaway">Takeaway</button>
+                </div>
+                <div class="customer-fields mt-2">
+                  <div class="field" id="table-field">
+                    <label for="table-no">Table no. <span class="optional">Optional</span></label>
+                    <input type="text" id="table-no" placeholder="e.g. 4" maxlength="12" autocomplete="off">
+                  </div>
+                  <div class="field">
+                    <label for="kitchen-notes">Kitchen note <span class="optional">Optional</span></label>
+                    <input type="text" id="kitchen-notes" placeholder="e.g. less sugar" maxlength="160" autocomplete="off">
+                  </div>
+                </div>
+              </section>
+
               <section class="cart-block customer-block">
                 <div class="cart-block-head">
                   <h2>Customer</h2>
                   <span class="cart-hint" id="customer-hint">Optional</span>
                 </div>
-                <div class="customer-fields">
+                <div class="customer-fields customer-fields-phone-first">
+                  <div class="field">
+                    <label for="customer-phone">Phone</label>
+                    <input type="tel" id="customer-phone" placeholder="10-digit phone" inputmode="tel" autocomplete="off">
+                    <p class="field-hint" id="customer-lookup" hidden></p>
+                  </div>
                   <div class="field autocomplete-field">
                     <label for="customer-name">Name</label>
                     <input type="text" id="customer-name" placeholder="Customer name" autocomplete="off">
                     <div class="suggestions-list" id="customer-suggestions" hidden></div>
-                  </div>
-                  <div class="field">
-                    <label for="customer-phone">Phone</label>
-                    <input type="tel" id="customer-phone" placeholder="Phone number" inputmode="tel" autocomplete="off">
                   </div>
                 </div>
               </section>
@@ -121,8 +153,8 @@
                   <p class="split-sum" id="split-sum"></p>
                 </div>
                 <div class="field mt-2">
-                  <label for="bill-notes">Note</label>
-                  <input type="text" id="bill-notes" placeholder="Optional note" maxlength="180">
+                  <label for="bill-notes">Bill note <span class="optional">Optional</span></label>
+                  <input type="text" id="bill-notes" placeholder="Printed on the customer bill" maxlength="180">
                 </div>
               </section>
             </div>
@@ -135,6 +167,16 @@
               <div class="amount-row"><span>Subtotal</span><span id="sum-subtotal">₹0.00</span></div>
               <div class="amount-row"><span>Tax</span><span id="sum-tax">₹0.00</span></div>
               <div class="amount-row total"><span>Total</span><span id="sum-total">₹0.00</span></div>
+
+              <div class="pos-action-grid">
+                <button class="btn btn-outline" id="send-kot-btn" type="button">
+                  <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8" rx="1"/></svg>
+                  Send KOT
+                </button>
+                <button class="btn btn-outline" id="hold-order-btn" type="button">Hold Order</button>
+                <button class="btn btn-outline" id="save-order-btn" type="button">Save Order — No Bill</button>
+              </div>
+
               <button class="btn btn-primary btn-block btn-generate" id="generate-bill-btn" type="button">
                 <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 2h9l3 3v17l-3-2-3 2-3-2-3 2V2z"/><path d="M9 8h6M9 12h6"/></svg>
                 Generate Bill
@@ -154,6 +196,7 @@
                 <button class="btn btn-outline btn-block" id="pdf-bill-btn" type="button">Download PDF</button>
                 <button class="btn btn-outline btn-block" id="copy-link-btn" type="button">Copy Bill Link</button>
                 <button class="btn btn-outline btn-block" id="whatsapp-bill-btn" type="button">Share on WhatsApp</button>
+                <button class="btn btn-outline btn-block" id="print-kot-btn" type="button" hidden>Print Last KOT</button>
                 <button class="btn btn-ghost btn-block" id="new-bill-btn" type="button">Start New Bill</button>
               </div>
             </div>
@@ -180,6 +223,7 @@
   <script src="js/icons.js"></script>
   <script src="js/db.js"></script>
   <script src="js/pdf-generator.js"></script>
+  <script src="js/print.js"></script>
   <script src="js/whatsapp.js"></script>
   <script src="js/billing.js"></script>
 </body>

@@ -208,3 +208,86 @@ The live project was seeded with 15 categories, 89 active products,
 14 variants and 10 add-on groups (11 options). Seeding is idempotent on
 `(user_id, name)` / `(product_id, name)` so re-running it does not duplicate
 the menu.
+
+## Restaurant POS upgrade (applied)
+
+The production project was upgraded additively, so existing bills, items,
+payments, customers, products and profile rows were preserved.
+
+### New tables
+
+| Table | Purpose |
+| --- | --- |
+| `orders` | held / saved / open orders, JSONB item snapshots, no bill number |
+| `order_sequences` | per-user order numbers |
+| `kots` | kitchen tickets, status, batch, print count, JSONB items |
+| `kot_sequences` | per-user KOT numbers |
+| `bill_audits` | old/new bill snapshot for every edit and cancellation |
+
+### New bill columns
+
+`order_type` (`dine_in` / `takeaway`), `table_no`, `kitchen_notes`, `order_id`,
+`voided_at`, `void_reason`, `voided_by`, `refund_amount`, `edited_at`,
+`edit_reason`, `edited_by`, `version`.
+
+Voiding is a soft cancel. A cancelled bill stays in Sales History and the audit
+trail, but is excluded from revenue, dashboards, analytics and payment
+breakups. Deleting an order is only allowed while it is unbilled.
+
+### New profile settings
+
+`kot_mode` (`before_bill` / `with_bill` / `kot_only`), `cafe_menu_url`,
+`receipt_printer_label`, `kot_printer_label`.
+
+### New RPCs
+
+| Function | Args | Execute granted to |
+| --- | --- | --- |
+| `save_order` | `p_payload jsonb` | `authenticated` |
+| `update_order` | `p_order_id uuid, p_payload jsonb` | `authenticated` |
+| `delete_order` | `p_order_id uuid` | `authenticated` |
+| `create_kot` | `p_payload jsonb` | `authenticated` |
+| `set_kot_status` | `p_kot_id uuid, p_status text` | `authenticated` |
+| `mark_kot_printed` | `p_kot_id uuid` | `authenticated` |
+| `attach_bill_order` | `p_bill_id uuid, p_order_id uuid, p_order_type text, p_table_no text, p_notes text` | `authenticated` |
+| `get_bill_full` | `p_bill_id uuid` | `authenticated` (ownership checked) |
+| `edit_bill_atomic` | `p_bill_id uuid, p_payload jsonb` | `authenticated` |
+| `void_bill` | `p_bill_id uuid, p_reason text, p_refund numeric` | `authenticated` |
+
+`narius_bill_json` stays an internal helper (no browser execute grant).
+`get_bill_full` is the safe wrapper used by Sales History, View and Edit: it
+checks `auth.uid()` owns the bill before returning the full JSON.
+
+`delete_order` removes the unbilled order and its unbilled kitchen tickets, so
+discarding a held order cannot leave an orphan KOT in the kitchen history. A
+billed order is never deleted.
+
+`save_order` and `create_kot` are idempotent on `client_token`, so a double tap
+or a retry cannot duplicate an order or a kitchen ticket. `attach_bill_order`
+marks the order `billed`, links every KOT of that order to the bill, and copies
+the order type, table number and kitchen notes onto the bill.
+
+`edit_bill_atomic` returns stock held by the previous item snapshot, reverses the
+old customer totals, replaces items/add-ons/payments, re-applies stock and
+customer totals, bumps `version`, and writes a `bill_audits` row. `void_bill`
+requires a reason, restores stock, reverses customer totals, records the refund
+and writes a `void` audit row.
+
+`get_public_bill` was extended with `order_type`, `table_no`, `voided_at`,
+`version`, `cafe_menu_url` and the business snapshot. It still excludes phone
+numbers and internal IDs. Anonymous execute is intentional: that is the QR
+bill page.
+
+### Logo snapshot backfill
+
+Legacy bills 1–4 had no logo in `business_snapshot`. A one-time backfill copied
+the current profile logo only where the snapshot logo was empty; existing
+snapshots were never overwritten. The PDF generator also normalises every logo
+to PNG through a canvas, preserving aspect ratio, so WebP/JPEG/transparent logos
+work on 58 mm and 80 mm paper.
+
+### Printing
+
+See [PRINTING-GUIDE.md](../PRINTING-GUIDE.md). Browsers cannot choose a printer
+silently; the receipt and each KOT open their own print dialog, and the receipt
+waits for fonts/images before printing.

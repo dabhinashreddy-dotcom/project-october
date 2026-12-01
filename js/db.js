@@ -135,7 +135,7 @@
   }
 
   async function getBillFull(billId) {
-    const { data, error } = await client().rpc('narius_bill_json', { p_bill_id: billId });
+    const { data, error } = await client().rpc('get_bill_full', { p_bill_id: billId });
     if (error) throw error;
     return data;
   }
@@ -182,6 +182,253 @@
     const userId = requireUser();
     const { error } = await client().from('bills').delete().eq('id', id).eq('user_id', userId);
     if (error) throw error;
+  }
+
+  // Paged sales history: only the columns the table needs, so a large history
+  // never downloads every bill and every snapshot at once.
+  async function getBillsPage(options) {
+    const userId = requireUser();
+    const o = options || {};
+    const page = Math.max(1, Number(o.page) || 1);
+    const pageSize = Math.min(100, Math.max(1, Number(o.pageSize) || 25));
+    const from = (page - 1) * pageSize;
+    const to = from + pageSize - 1;
+
+    let query = client()
+      .from('bills')
+      .select('id,bill_no,bill_number,created_at,bill_date,customer_name,customer_phone,total_amount,payment_method,payment_status,order_type,table_no,voided_at,void_reason,public_token,version,edited_at', { count: 'exact' })
+      .eq('user_id', userId)
+      .order('created_at', { ascending: false })
+      .range(from, to);
+
+    if (o.status === 'active') query = query.is('voided_at', null);
+    if (o.status === 'voided') query = query.not('voided_at', 'is', null);
+
+    const term = String(o.search || '').trim();
+    if (term) {
+      const safe = term.replace(/[%,()*]/g, ' ').trim();
+      const filters = ['bill_number.ilike.%' + safe + '%', 'customer_name.ilike.%' + safe + '%', 'customer_phone.ilike.%' + safe + '%'];
+      if (/^\d+$/.test(safe)) filters.push('bill_no.eq.' + Number(safe));
+      query = query.or(filters.join(','));
+    }
+
+    const { data, error, count } = await query;
+    if (error) throw error;
+    return { rows: data || [], total: count || 0, page, pageSize };
+  }
+
+  // Analytics reads a bounded date window and only the columns it aggregates.
+  async function getBillsForRange(startIso, endIso) {
+    const userId = requireUser();
+    let query = client()
+      .from('bills')
+      .select('id,bill_no,created_at,customer_name,customer_phone,total_amount,subtotal,tax_amount,discount_amount,payment_method,payment_status,order_type,table_no,voided_at,void_reason,refund_amount,payment_details')
+      .eq('user_id', userId)
+      .gte('created_at', startIso)
+      .lt('created_at', endIso)
+      .order('created_at', { ascending: true });
+    const { data, error } = await query.limit(20000);
+    if (error) throw error;
+    return data || [];
+  }
+
+  async function getBillItemsForBills(ids) {
+    const list = (ids || []).filter(Boolean);
+    if (!list.length) return [];
+    const rows = [];
+    for (let i = 0; i < list.length; i += 100) {
+      const chunk = list.slice(i, i + 100);
+      const { data, error } = await client()
+        .from('bill_items')
+        .select('bill_id,product_id,product_name,quantity,unit_price,total,tax_rate,tax_amount')
+        .in('bill_id', chunk);
+      if (error) throw error;
+      rows.push(...(data || []));
+    }
+    return rows;
+  }
+
+  async function getPaymentsForBills(ids) {
+    const list = (ids || []).filter(Boolean);
+    if (!list.length) return [];
+    const rows = [];
+    for (let i = 0; i < list.length; i += 100) {
+      const chunk = list.slice(i, i + 100);
+      const { data, error } = await client()
+        .from('payments')
+        .select('bill_id,method,amount')
+        .in('bill_id', chunk);
+      if (error) throw error;
+      rows.push(...(data || []));
+    }
+    return rows;
+  }
+
+  async function getOrder(id) {
+    const userId = requireUser();
+    const { data, error } = await client()
+      .from('orders')
+      .select('*')
+      .eq('id', id)
+      .eq('user_id', userId)
+      .maybeSingle();
+    if (error) throw error;
+    return data || null;
+  }
+
+  async function getOrders(options) {
+    const userId = requireUser();
+    const o = options || {};
+    let query = client()
+      .from('orders')
+      .select('id,order_no,status,order_type,table_no,customer_name,customer_phone,kitchen_notes,subtotal,total_amount,payment_method,bill_id,items,created_at,updated_at')
+      .eq('user_id', userId)
+      .order('updated_at', { ascending: false })
+      .limit(Math.min(200, Number(o.limit) || 60));
+    if (o.status) query = query.eq('status', o.status);
+    if (o.openOnly) query = query.in('status', ['held', 'open']);
+    const { data, error } = await query;
+    if (error) throw error;
+    return data || [];
+  }
+
+  async function getBillDateBounds() {
+    const userId = requireUser();
+    const [first, last] = await Promise.all([
+      client().from('bills').select('created_at').eq('user_id', userId)
+        .order('created_at', { ascending: true }).limit(1).maybeSingle(),
+      client().from('bills').select('created_at').eq('user_id', userId)
+        .order('created_at', { ascending: false }).limit(1).maybeSingle()
+    ]);
+    if (first.error) throw first.error;
+    if (last.error) throw last.error;
+    return {
+      first: first.data ? first.data.created_at : null,
+      last: last.data ? last.data.created_at : null
+    };
+  }
+
+  async function getKotsForRange(startIso, endIso) {
+    const userId = requireUser();
+    const { data, error } = await client()
+      .from('kots')
+      .select('id,kot_no,status,order_type,items,bill_id,order_id,created_at')
+      .eq('user_id', userId)
+      .gte('created_at', startIso)
+      .lt('created_at', endIso)
+      .order('created_at', { ascending: true })
+      .limit(20000);
+    if (error) throw error;
+    return data || [];
+  }
+
+  async function getOrdersForRange(startIso, endIso) {
+    const userId = requireUser();
+    const { data, error } = await client()
+      .from('orders')
+      .select('id,order_no,status,order_type,total_amount,bill_id,created_at')
+      .eq('user_id', userId)
+      .gte('created_at', startIso)
+      .lt('created_at', endIso)
+      .order('created_at', { ascending: true })
+      .limit(20000);
+    if (error) throw error;
+    return data || [];
+  }
+
+  async function saveOrder(payload) {
+    const { data, error } = await client().rpc('save_order', { p_payload: payload });
+    if (error) throw error;
+    return data;
+  }
+
+  async function updateOrder(id, payload) {
+    const { data, error } = await client().rpc('update_order', { p_order_id: id, p_payload: payload });
+    if (error) throw error;
+    return data;
+  }
+
+  async function deleteOrder(id) {
+    const { data, error } = await client().rpc('delete_order', { p_order_id: id });
+    if (error) throw error;
+    return data;
+  }
+
+  async function createKot(payload) {
+    const { data, error } = await client().rpc('create_kot', { p_payload: payload });
+    if (error) throw error;
+    return data;
+  }
+
+  async function getKots(options) {
+    const userId = requireUser();
+    const o = options || {};
+    let query = client()
+      .from('kots')
+      .select('id,kot_no,batch_no,status,order_type,table_no,customer_name,notes,items,print_count,last_printed_at,bill_id,order_id,created_at,updated_at')
+      .eq('user_id', userId)
+      .order('created_at', { ascending: false })
+      .limit(Math.min(300, Number(o.limit) || 100));
+    if (o.status) query = query.eq('status', o.status);
+    if (o.orderId) query = query.eq('order_id', o.orderId);
+    const { data, error } = await query;
+    if (error) throw error;
+    return data || [];
+  }
+
+  async function setKotStatus(id, status) {
+    const { data, error } = await client().rpc('set_kot_status', { p_kot_id: id, p_status: status });
+    if (error) throw error;
+    return data;
+  }
+
+  async function markKotPrinted(id) {
+    const { data, error } = await client().rpc('mark_kot_printed', { p_kot_id: id });
+    if (error) throw error;
+    return data;
+  }
+
+  async function attachBillOrder(billId, orderId, orderType, tableNo, notes) {
+    const { data, error } = await client().rpc('attach_bill_order', {
+      p_bill_id: billId,
+      p_order_id: orderId || null,
+      p_order_type: orderType || null,
+      p_table_no: tableNo || null,
+      p_notes: notes || null
+    });
+    if (error) throw error;
+    return data;
+  }
+
+  async function editBill(id, payload) {
+    const { data, error } = await client().rpc('edit_bill_atomic', {
+      p_bill_id: id,
+      p_payload: payload
+    });
+    if (error) throw error;
+    return data;
+  }
+
+  async function voidBill(id, reason, refund) {
+    const { data, error } = await client().rpc('void_bill', {
+      p_bill_id: id,
+      p_reason: reason,
+      p_refund: refund == null ? null : Number(refund)
+    });
+    if (error) throw error;
+    return data;
+  }
+
+  async function getBillAudits(billId) {
+    const userId = requireUser();
+    const { data, error } = await client()
+      .from('bill_audits')
+      .select('id,action,reason,created_at,old_data,new_data')
+      .eq('bill_id', billId)
+      .eq('user_id', userId)
+      .order('created_at', { ascending: false });
+    if (error) throw error;
+    return data || [];
   }
 
   // -------------------------------------------------------------- customers
@@ -657,12 +904,33 @@
     uuid,
     // bills
     getBills,
+    getBillsPage,
+    getBillsForRange,
+    getBillDateBounds,
     getBillItems,
+    getBillItemsForBills,
+    getPaymentsForBills,
     getBillFull,
     getPublicBill,
     createBillAtomic,
     updateBill,
     deleteBill,
+    editBill,
+    voidBill,
+    getBillAudits,
+    // orders + kitchen
+    getOrder,
+    getOrders,
+    getOrdersForRange,
+    saveOrder,
+    updateOrder,
+    deleteOrder,
+    createKot,
+    getKots,
+    getKotsForRange,
+    setKotStatus,
+    markKotPrinted,
+    attachBillOrder,
     // customers
     getCustomers,
     searchCustomers,
