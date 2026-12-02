@@ -53,13 +53,16 @@
       if (profile.gst_number) business.gst_number = profile.gst_number;
       if (profile.business_logo_url) business.business_logo_url = profile.business_logo_url;
       if (profile.tax_name) business.tax_name = profile.tax_name;
-      if (profile.bill_footer) business.bill_footer = profile.bill_footer;
       if (profile.receipt_width) business.receipt_width = profile.receipt_width;
       if (profile.show_qr != null) business.show_qr = profile.show_qr;
     }
+    // The credit line is mandatory and never editable.
+    business.bill_footer = 'Powered via NARIUS By Abhinash';
     return {
       business,
       bill_no: bill.bill_no != null ? bill.bill_no : bill.bill_number,
+      token_no: bill.token_no != null ? bill.token_no : null,
+      business_date: bill.business_date || null,
       created_at: bill.created_at || bill.bill_date || new Date().toISOString(),
       customer_name: bill.customer_name || 'Walk-in',
       customer_phone: bill.customer_phone || '',
@@ -249,6 +252,10 @@
       const is58 = widthKey === 58;
       const base = is58 ? 7.1 : 7.6;
       const small = is58 ? 6.5 : 6.9;
+      const businessName = String(business.business_name || '').trim();
+      const contact = [business.business_phone, business.business_email]
+        .map((v) => String(v || '').trim()).filter(Boolean).join('  |  ');
+      const hasIdentity = Boolean(logo || businessName || business.business_address || contact || business.gst_number);
 
       // Logo: keep the real aspect ratio inside a bounding box.
       if (logo) {
@@ -269,19 +276,20 @@
         y += drawH + 2;
       }
 
-      text(business.business_name || 'NARIUS By Abhinash', {
-        size: is58 ? 9.4 : 10.6, style: 'bold', align: 'center', gap: 0.4
-      });
+      if (businessName) {
+        text(businessName, {
+          size: is58 ? 9.4 : 10.6, style: 'bold', align: 'center', gap: 0.4
+        });
+      }
       if (business.business_address) {
         text(business.business_address, { size: small, align: 'center', color: [75, 75, 75], gap: 0.2 });
       }
-      const contact = [business.business_phone, business.business_email].filter(Boolean).join('  |  ');
       if (contact) text(contact, { size: small, align: 'center', color: [75, 75, 75], gap: 0.2 });
       if (business.gst_number) {
         text('GSTIN: ' + business.gst_number, { size: small, align: 'center', color: [75, 75, 75], gap: 0.4 });
       }
 
-      divider(0.5, [90, 90, 90]);
+      if (hasIdentity) divider(0.5, [90, 90, 90]);
 
       if (data.voided_at) {
         text('CANCELLED BILL', { size: is58 ? 9 : 10, style: 'bold', align: 'center', color: [90, 90, 90], gap: 0.3 });
@@ -291,6 +299,9 @@
         day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit'
       });
       row('Bill No. ' + esc(data.bill_no), dateText, { size: base, style: 'bold', rightStyle: 'normal', gap: 0.4 });
+      if (data.token_no != null && data.token_no !== '') {
+        row('Token', String(data.token_no).padStart(3, '0'), { size: base, style: 'bold', gap: 0.4 });
+      }
 
       const typeLabel = orderTypeLabel(data.order_type);
       if (typeLabel) {
@@ -385,7 +396,7 @@
         text('Scan to view Bill and Menu', { size: small, align: 'center', color: [60, 60, 60], gap: 0.2 });
       }
 
-      text(business.bill_footer || 'Powered via NARIUS By Abhinash', {
+      text('Powered via NARIUS By Abhinash', {
         size: is58 ? 5.8 : 6.2, align: 'center', color: [145, 145, 145], gap: 0
       });
       if (data.version > 1) {

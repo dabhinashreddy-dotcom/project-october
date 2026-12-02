@@ -41,6 +41,12 @@
     return (items || []).reduce((sum, item) => sum + (Number(item.quantity || item.qty) || 0), 0);
   }
 
+  function tokenText(value) {
+    if (value == null || value === '') return '';
+    const n = Number(value);
+    return Number.isFinite(n) ? String(Math.trunc(n)).padStart(3, '0') : String(value);
+  }
+
   function render() {
     const wrap = $('kots-list');
     if (!wrap) return;
@@ -51,6 +57,7 @@
     }
     wrap.innerHTML = rows.map((kot) => {
       const type = kot.order_type === 'takeaway' ? 'Takeaway' : (kot.order_type === 'dine_in' ? 'Dine-in' : '');
+      const token = tokenText(kot.token_no);
       const items = (kot.items || []).map((item) =>
         '<li><strong>' + Number(item.quantity || item.qty) + '×</strong> ' + esc(item.product_name) +
         (item.variant_name ? ' <em>(' + esc(item.variant_name) + ')</em>' : '') +
@@ -60,6 +67,7 @@
       return '<div class="kot-card">' +
         '<div class="kot-card-head">' +
         '<div><strong>KOT #' + esc(kot.kot_no) + '</strong>' +
+        (token ? ' <span class="token-badge">Token ' + esc(token) + '</span>' : '') +
         (Number(kot.batch_no) > 1 ? ' <span class="badge badge-warning">Additional · batch ' + Number(kot.batch_no) + '</span>' : '') +
         ' <span class="badge badge-' + esc(kot.status) + '">' + esc(statusLabel(kot.status)) + '</span></div>' +
         '<span class="text-muted">' + new Date(kot.created_at).toLocaleString('en-IN', {

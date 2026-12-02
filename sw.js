@@ -4,7 +4,7 @@
 // cache only as an offline fallback.
 // ============================================================================
 
-const CACHE_NAME = 'narius-v7';
+const CACHE_NAME = 'narius-v8';
 const CORE = [
   './',
   './index.html',

@@ -196,7 +196,7 @@
 
     let query = client()
       .from('bills')
-      .select('id,bill_no,bill_number,created_at,bill_date,customer_name,customer_phone,total_amount,payment_method,payment_status,order_type,table_no,voided_at,void_reason,public_token,version,edited_at', { count: 'exact' })
+      .select('id,bill_no,bill_number,token_no,business_date,created_at,bill_date,customer_name,customer_phone,total_amount,payment_method,payment_status,order_type,table_no,voided_at,void_reason,public_token,version,edited_at', { count: 'exact' })
       .eq('user_id', userId)
       .order('created_at', { ascending: false })
       .range(from, to);
@@ -222,7 +222,7 @@
     const userId = requireUser();
     let query = client()
       .from('bills')
-      .select('id,bill_no,created_at,customer_name,customer_phone,total_amount,subtotal,tax_amount,discount_amount,payment_method,payment_status,order_type,table_no,voided_at,void_reason,refund_amount,payment_details')
+      .select('id,bill_no,token_no,business_date,created_at,customer_name,customer_phone,total_amount,subtotal,tax_amount,discount_amount,payment_method,payment_status,order_type,table_no,voided_at,void_reason,refund_amount,payment_details')
       .eq('user_id', userId)
       .gte('created_at', startIso)
       .lt('created_at', endIso)
@@ -281,7 +281,7 @@
     const o = options || {};
     let query = client()
       .from('orders')
-      .select('id,order_no,status,order_type,table_no,customer_name,customer_phone,kitchen_notes,subtotal,total_amount,payment_method,bill_id,items,created_at,updated_at')
+      .select('id,order_no,status,order_type,table_no,customer_name,customer_phone,kitchen_notes,subtotal,total_amount,payment_method,bill_id,items,token_no,business_date,created_at,updated_at')
       .eq('user_id', userId)
       .order('updated_at', { ascending: false })
       .limit(Math.min(200, Number(o.limit) || 60));
@@ -354,6 +354,12 @@
     return data;
   }
 
+  async function allocateOrderToken(orderId) {
+    const { data, error } = await client().rpc('allocate_order_token', { p_order_id: orderId });
+    if (error) throw error;
+    return data;
+  }
+
   async function createKot(payload) {
     const { data, error } = await client().rpc('create_kot', { p_payload: payload });
     if (error) throw error;
@@ -365,7 +371,7 @@
     const o = options || {};
     let query = client()
       .from('kots')
-      .select('id,kot_no,batch_no,status,order_type,table_no,customer_name,notes,items,print_count,last_printed_at,bill_id,order_id,created_at,updated_at')
+      .select('id,kot_no,batch_no,status,order_type,table_no,customer_name,notes,items,print_count,last_printed_at,bill_id,order_id,token_no,business_date,created_at,updated_at')
       .eq('user_id', userId)
       .order('created_at', { ascending: false })
       .limit(Math.min(300, Number(o.limit) || 100));
@@ -671,13 +677,49 @@
     }));
   }
 
+  // Product-specific add-on groups. An empty result means the product has no
+  // add-ons and can be added straight to the cart.
+  async function getProductAddons(productId) {
+    const userId = requireUser();
+    let query = client()
+      .from('product_addons')
+      .select('product_id,addon_id,sort_order')
+      .eq('user_id', userId);
+    if (productId) query = query.eq('product_id', productId);
+    const { data, error } = await query.order('sort_order', { ascending: true });
+    if (error) throw error;
+    return data || [];
+  }
+
+  async function saveProductAddons(productId, addonIds) {
+    const userId = requireUser();
+    const ids = Array.from(new Set((addonIds || []).filter(Boolean)));
+    const { error: delError } = await client()
+      .from('product_addons')
+      .delete()
+      .eq('user_id', userId)
+      .eq('product_id', productId);
+    if (delError) throw delError;
+    if (!ids.length) return [];
+    const rows = ids.map((addonId, index) => ({
+      user_id: userId,
+      product_id: productId,
+      addon_id: addonId,
+      sort_order: index
+    }));
+    const { data, error } = await client().from('product_addons').insert(rows).select();
+    if (error) throw error;
+    return data || [];
+  }
+
   // One round of parallel reads powers the whole POS catalogue.
   async function getCatalog() {
-    const [products, categories, variants, addons] = await Promise.all([
+    const [products, categories, variants, addons, mappings] = await Promise.all([
       getProducts(false),
       getCategories(),
       getVariants(),
-      getAddons()
+      getAddons(),
+      getProductAddons()
     ]);
     const variantsByProduct = {};
     variants.forEach((v) => {
@@ -685,12 +727,22 @@
     });
     const categoryById = {};
     categories.forEach((c) => { categoryById[c.id] = c; });
+    const addonById = {};
+    addons.forEach((a) => { addonById[a.id] = a; });
+    const addonsByProduct = {};
+    mappings.forEach((row) => {
+      const group = addonById[row.addon_id];
+      if (!group) return;
+      (addonsByProduct[row.product_id] = addonsByProduct[row.product_id] || []).push(group);
+    });
     const normalized = products.map((p) => ({
       ...p,
       category_name: (categoryById[p.category_id] && categoryById[p.category_id].name) || p.category || 'Uncategorised',
-      variants: variantsByProduct[p.id] || []
+      variants: variantsByProduct[p.id] || [],
+      addons: addonsByProduct[p.id] || [],
+      addon_ids: (addonsByProduct[p.id] || []).map((a) => a.id)
     }));
-    return { products: normalized, categories, addons, variants };
+    return { products: normalized, categories, addons, variants, productAddons: mappings };
   }
 
   // --------------------------------------------------------------- payments
@@ -925,6 +977,7 @@
     saveOrder,
     updateOrder,
     deleteOrder,
+    allocateOrderToken,
     createKot,
     getKots,
     getKotsForRange,
@@ -950,6 +1003,8 @@
     getVariants,
     saveVariants,
     getAddons,
+    getProductAddons,
+    saveProductAddons,
     getCatalog,
     // stock
     adjustStock,

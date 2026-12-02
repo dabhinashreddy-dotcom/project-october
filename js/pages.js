@@ -88,6 +88,12 @@
     return '-';
   }
 
+  function tokenText(value) {
+    if (value == null || value === '') return '';
+    const n = Number(value);
+    return Number.isFinite(n) ? String(Math.trunc(n)).padStart(3, '0') : String(value);
+  }
+
   function dateTime(value) {
     const date = new Date(value || Date.now());
     return date.toLocaleString('en-IN', {
@@ -378,9 +384,10 @@
       }
 
       container.innerHTML = table(
-        ['Bill', 'Date', 'Customer', 'Order', 'Amount', 'Payment', 'Status', ''],
+        ['Bill', 'Token', 'Date', 'Customer', 'Order', 'Amount', 'Payment', 'Status', ''],
         rows.map((bill) => {
           const number = bill.bill_no != null ? bill.bill_no : bill.bill_number;
+          const token = tokenText(bill.token_no);
           const actions = '<div class="row-actions">' +
             (bill.public_token
               ? '<a class="btn btn-outline btn-small" href="bill.html?token=' + encodeURIComponent(bill.public_token) + '" target="_blank" rel="noopener">View</a>'
@@ -394,6 +401,7 @@
           return '<tr class="' + (bill.voided_at ? 'row-voided' : '') + '">' +
             '<td><strong>#' + esc(number) + '</strong>' +
             (Number(bill.version) > 1 ? '<br><span class="text-muted">v' + Number(bill.version) + '</span>' : '') + '</td>' +
+            '<td>' + (token ? '<span class="token-badge">' + esc(token) + '</span>' : '<span class="text-muted">—</span>') + '</td>' +
             '<td>' + dateTime(bill.created_at || bill.bill_date) + '</td>' +
             '<td>' + esc(bill.customer_name || 'Walk-in') +
             (bill.customer_phone ? '<br><span class="text-muted">' + esc(bill.customer_phone) + '</span>' : '') + '</td>' +
@@ -572,10 +580,10 @@
 
     let products = [];
     let categories = [];
+    let addonGroups = [];
+    let productAddonRows = [];
     let editingId = null;
-    let imageFile = null;
-    let imageRemoved = false;
-    let currentImageUrl = null;
+    let selectedAddonIds = new Set();
 
     function fillCategorySelect(selectedId) {
       const select = $('p-category');
@@ -586,16 +594,30 @@
       if (selectedId) select.value = selectedId;
     }
 
-    function setPreview(url) {
-      const preview = $('image-preview');
-      if (!preview) return;
-      if (url) {
-        preview.innerHTML = '<img src="' + esc(url) + '" alt="Product preview">';
-        $('p-image-remove').hidden = false;
-      } else {
-        preview.innerHTML = '<span>No image</span>';
-        $('p-image-remove').hidden = true;
+    function renderAddonGroups() {
+      const wrap = $('p-addon-groups');
+      if (!wrap) return;
+      if (!addonGroups.length) {
+        wrap.innerHTML = '<p class="text-muted small">No add-on groups configured. Add them in Settings first.</p>';
+        return;
       }
+      wrap.innerHTML = addonGroups.map((group) => {
+        const checked = selectedAddonIds.has(String(group.id));
+        const optionCount = (group.options || []).length;
+        const mode = group.selection_type === 'single' ? 'choose one' : 'choose any';
+        return '<label class="check-row addon-map-row">' +
+          '<input type="checkbox" data-addon-group="' + esc(group.id) + '"' + (checked ? ' checked' : '') + '>' +
+          '<span><strong>' + esc(group.name) + '</strong>' +
+          '<small>' + optionCount + ' option' + (optionCount === 1 ? '' : 's') + ' · ' + mode + '</small></span>' +
+          '</label>';
+      }).join('');
+      wrap.querySelectorAll('[data-addon-group]').forEach((input) => {
+        input.addEventListener('change', () => {
+          const id = String(input.dataset.addonGroup);
+          if (input.checked) selectedAddonIds.add(id);
+          else selectedAddonIds.delete(id);
+        });
+      });
     }
 
     function addVariantRow(name, price) {
@@ -614,9 +636,7 @@
     function resetForm() {
       form.reset();
       editingId = null;
-      imageFile = null;
-      imageRemoved = false;
-      currentImageUrl = null;
+      selectedAddonIds = new Set();
       form.dataset.id = '';
       $('p-variants').innerHTML = '';
       $('p-variants-wrap').hidden = true;
@@ -631,21 +651,24 @@
       $('product-submit').textContent = 'Save Product';
       $('product-cancel').hidden = true;
       formError('product-form-error', '');
-      setPreview(null);
       fillCategorySelect();
+      renderAddonGroups();
     }
 
     async function load() {
       try {
-        [products, categories] = await Promise.all([
+        [products, categories, addonGroups, productAddonRows] = await Promise.all([
           window.db.getProducts(true),
-          window.db.getCategories()
+          window.db.getCategories(),
+          window.db.getAddons().catch(() => []),
+          window.db.getProductAddons().catch(() => [])
         ]);
       } catch (error) {
         if (container) container.innerHTML = empty('Could not load products: ' + error.message);
         return;
       }
       fillCategorySelect();
+      renderAddonGroups();
       if ($('products-summary')) {
         $('products-summary').textContent = products.filter((p) => p.is_active !== false).length +
           ' active · ' + products.length + ' total';
@@ -659,19 +682,19 @@
         const match = categories.find((c) => c.id === p.category_id);
         return (match && match.name) || p.category || 'Uncategorised';
       };
+      const addonCount = (productId) =>
+        productAddonRows.filter((row) => String(row.product_id) === String(productId)).length;
       container.innerHTML = table(
-        ['Product', 'Category', 'Price', 'Variants', 'Status', ''],
+        ['Product', 'Category', 'Price', 'Variants', 'Add-ons', 'Status', ''],
         products.map((p) => {
-          const thumb = p.image_url
-            ? '<img src="' + esc(p.image_url) + '" alt="" loading="lazy">'
-            : '<span>' + esc((p.name || '?').slice(0, 1).toUpperCase()) + '</span>';
+          const count = addonCount(p.id);
           return '<tr>' +
-            '<td><div class="table-product"><span class="table-thumb">' + thumb + '</span>' +
-            '<div><strong>' + esc(p.name) + '</strong>' +
+            '<td><div class="table-product"><div><strong>' + esc(p.name) + '</strong>' +
             (p.description ? '<small>' + esc(p.description) + '</small>' : '') + '</div></div></td>' +
             '<td>' + esc(categoryName(p)) + '</td>' +
             '<td>' + money(p.selling_price) + '</td>' +
             '<td>' + (p.has_variants ? '<span class="badge badge-info">sizes</span>' : '-') + '</td>' +
+            '<td>' + (count ? '<span class="badge">' + count + ' group' + (count === 1 ? '' : 's') + '</span>' : '-') + '</td>' +
             '<td>' + (p.is_active === false ? '<span class="badge badge-danger">inactive</span>' : '<span class="badge badge-success">active</span>') + '</td>' +
             '<td class="text-right">' +
             '<button class="btn btn-outline btn-small" data-edit="' + esc(p.id) + '">Edit</button> ' +
@@ -690,9 +713,6 @@
           const product = byId(button.dataset.edit);
           if (!product) return;
           editingId = product.id;
-          imageFile = null;
-          imageRemoved = false;
-          currentImageUrl = product.image_url || null;
           $('p-name').value = product.name || '';
           $('p-selling').value = product.selling_price || 0;
           $('p-description').value = product.description || '';
@@ -707,7 +727,6 @@
             const match = categories.find((c) => c.name.toLowerCase() === String(product.category).toLowerCase());
             if (match) $('p-category').value = match.id;
           }
-          setPreview(currentImageUrl);
           $('p-has-variants').checked = Boolean(product.has_variants);
           $('p-variants-wrap').hidden = !product.has_variants;
           $('p-variants').innerHTML = '';
@@ -717,6 +736,13 @@
               variants.forEach((v) => addVariantRow(v.name, v.price));
             } catch (_) {}
           }
+          try {
+            const mappings = await window.db.getProductAddons(product.id);
+            selectedAddonIds = new Set(mappings.map((row) => String(row.addon_id)));
+          } catch (_) {
+            selectedAddonIds = new Set();
+          }
+          renderAddonGroups();
           $('product-form-title').textContent = 'Edit product';
           $('product-form-note').textContent = 'Changes apply to new bills.';
           $('product-submit').textContent = 'Update Product';
@@ -769,26 +795,6 @@
       }
     });
 
-    $('p-image')?.addEventListener('change', (event) => {
-      const file = event.target.files && event.target.files[0];
-      if (!file) return;
-      if (!/^image\/(png|jpe?g|webp)$/i.test(file.type)) {
-        toast('Use a PNG, JPG or WebP image.', 'error');
-        return;
-      }
-      imageFile = file;
-      imageRemoved = false;
-      setPreview(URL.createObjectURL(file));
-    });
-
-    $('p-image-remove')?.addEventListener('click', () => {
-      imageFile = null;
-      imageRemoved = true;
-      currentImageUrl = null;
-      $('p-image').value = '';
-      setPreview(null);
-    });
-
     $('p-has-variants')?.addEventListener('change', (event) => {
       $('p-variants-wrap').hidden = !event.target.checked;
       if (event.target.checked && !$('p-variants').children.length) {
@@ -828,13 +834,11 @@
 
       const category = categories.find((c) => String(c.id) === String(categoryId));
       const submit = $('product-submit');
+      const wasEditing = Boolean(editingId);
       submit.disabled = true;
       submit.textContent = 'Saving…';
 
       try {
-        let imageUrl = imageRemoved ? null : currentImageUrl;
-        if (imageFile) imageUrl = await window.db.uploadImage(imageFile, 'products');
-
         const payload = {
           name,
           selling_price: price,
@@ -842,7 +846,6 @@
           category: category ? category.name : '',
           description: ($('p-description').value || '').trim(),
           gst_rate: Number($('p-gst').value) || 0,
-          image_url: imageUrl,
           sku: ($('p-sku').value || '').trim(),
           purchase_price: Number($('p-purchase').value) || 0,
           stock_quantity: Number($('p-stock').value) || 0,
@@ -857,9 +860,11 @@
         else saved = await window.db.createProduct(payload);
 
         if (hasVariants) await window.db.saveVariants(saved.id, variantRows);
-        else if (editingId) await window.db.saveVariants(saved.id, []);
+        else if (wasEditing) await window.db.saveVariants(saved.id, []);
 
-        toast(editingId ? 'Product updated.' : 'Product added and ready for billing.', 'success');
+        await window.db.saveProductAddons(saved.id, Array.from(selectedAddonIds));
+
+        toast(wasEditing ? 'Product updated.' : 'Product added and ready for billing.', 'success');
         resetForm();
         load();
       } catch (error) {
@@ -1650,8 +1655,6 @@
           allow_walkin: $('allow-walkin-input').checked,
           show_qr: $('show-qr-input').checked,
           receipt_width: $('receipt-width-input').value || '80',
-          bill_footer: ($('bill-footer-input')?.value || 'Powered via NARIUS By Abhinash').trim(),
-          kot_mode: $('kot-mode-input')?.value || 'before_bill',
           cafe_menu_url: menuUrl || '',
           receipt_printer_label: ($('receipt-printer-input')?.value || '').trim(),
           kot_printer_label: ($('kot-printer-input')?.value || '').trim()
@@ -1755,11 +1758,9 @@
     fill('currency-input', profile.currency || 'INR');
     fill('tax-name-input', profile.tax_name || 'GST');
     fill('tax-rate-input', profile.default_tax_rate ?? 0);
-    fill('bill-footer-input', profile.bill_footer || 'Powered via NARIUS By Abhinash');
     if ($('receipt-width-input')) $('receipt-width-input').value = String(profile.receipt_width || '80');
     if ($('allow-walkin-input')) $('allow-walkin-input').checked = profile.allow_walkin !== false;
     if ($('show-qr-input')) $('show-qr-input').checked = profile.show_qr !== false;
-    if ($('kot-mode-input')) $('kot-mode-input').value = profile.kot_mode || 'before_bill';
     fill('cafe-menu-url-input', profile.cafe_menu_url || '');
     fill('receipt-printer-input', profile.receipt_printer_label || '');
     fill('kot-printer-input', profile.kot_printer_label || '');
@@ -1822,11 +1823,17 @@
       event.preventDefault();
       try {
         await window.db.saveBusinessProfile({
-          business_name: ($('biz-name')?.value || 'NARIUS By Abhinash').trim(),
+          business_name: ($('biz-name')?.value || '').trim(),
           business_address: ($('biz-address')?.value || '').trim(),
           business_phone: ($('biz-phone')?.value || '').trim(),
           business_email: ($('biz-email')?.value || '').trim(),
-          gst_number: ($('biz-gst')?.value || '').trim()
+          gst_number: ($('biz-gst')?.value || '').trim(),
+          business_city: ($('biz-city')?.value || '').trim(),
+          business_state: ($('biz-state')?.value || '').trim(),
+          business_pincode: ($('biz-pincode')?.value || '').trim(),
+          business_website: ($('biz-website')?.value || '').trim(),
+          business_notes: ($('biz-notes')?.value || '').trim(),
+          business_timezone: ($('biz-timezone')?.value || 'Asia/Kolkata')
         });
         toast('Business profile saved.', 'success');
       } catch (error) {
@@ -1837,15 +1844,33 @@
     profile = await window.db.getBusinessProfile().catch(() => null);
     if (!profile) return;
 
-    const fill = (id, value) => {
+    const set = (id, value) => {
       const el = $(id);
-      if (el && !el.value) el.value = value || '';
+      if (el) el.value = value || '';
     };
-    fill('biz-name', profile.business_name);
-    fill('biz-address', profile.business_address);
-    fill('biz-phone', profile.business_phone);
-    fill('biz-email', profile.business_email);
-    fill('biz-gst', profile.gst_number);
+    set('biz-name', profile.business_name);
+    set('biz-address', profile.business_address);
+    set('biz-phone', profile.business_phone);
+    set('biz-email', profile.business_email);
+    set('biz-gst', profile.gst_number);
+    set('biz-city', profile.business_city);
+    set('biz-state', profile.business_state);
+    set('biz-pincode', profile.business_pincode);
+    set('biz-website', profile.business_website);
+    set('biz-notes', profile.business_notes);
+
+    const timezone = $('biz-timezone');
+    if (timezone) {
+      const value = profile.business_timezone || 'Asia/Kolkata';
+      if (!Array.from(timezone.options).some((option) => option.value === value)) {
+        const option = document.createElement('option');
+        option.value = value;
+        option.textContent = value;
+        timezone.appendChild(option);
+      }
+      timezone.value = value;
+    }
+
     setLogo(profile.business_logo_url);
   }
 

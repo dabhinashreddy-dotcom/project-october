@@ -56,8 +56,9 @@
   function render(bill) {
     data = bill;
     const business = bill.business || {};
-    const width = 80;
-    document.title = 'Bill No. ' + bill.bill_no + ' - ' + (business.business_name || 'NARIUS');
+    const width = Number(business.receipt_width) === 58 ? 58 : 80;
+    const businessName = String(business.business_name || '').trim();
+    document.title = 'Bill No. ' + bill.bill_no + (businessName ? ' - ' + businessName : '');
 
     const wrap = $('receipt');
     wrap.innerHTML = window.NariusReceipt.html({ ...bill, business }, { width, token });
@@ -107,10 +108,11 @@
       button.textContent = 'Preparing PDF…';
     }
     try {
-      const businessName = String((data.business && data.business.business_name) || 'NARIUS')
+      const businessName = String((data.business && data.business.business_name) || '')
         .replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '');
       const filename = (businessName || 'NARIUS') + '-Bill-' + data.bill_no + '.pdf';
-      const { doc } = await window.buildBillPdf({ ...data, public_token: token }, { width: 80 });
+      const width = Number(data.business && data.business.receipt_width) === 58 ? 58 : 80;
+      const { doc } = await window.buildBillPdf({ ...data, public_token: token }, { width });
       doc.save(filename);
     } catch (error) {
       const el = $('bill-error');

@@ -35,6 +35,13 @@
     return '';
   }
 
+  function formatToken(value) {
+    if (value == null || value === '') return '';
+    const n = Number(value);
+    if (!Number.isFinite(n)) return String(value);
+    return String(n).padStart(3, '0');
+  }
+
   function taxBuckets(items) {
     const buckets = {};
     (items || []).forEach((item) => {
@@ -95,11 +102,13 @@
       : '';
 
     const metaRows = [
-      ['Bill No.', String(bill.bill_no != null ? bill.bill_no : bill.bill_number || '')],
-      ['Date', new Date(bill.created_at || bill.bill_date || Date.now()).toLocaleString('en-IN', {
-        day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit'
-      })]
+      ['Bill No.', String(bill.bill_no != null ? bill.bill_no : bill.bill_number || '')]
     ];
+    const tokenNo = formatToken(bill.token_no);
+    if (tokenNo) metaRows.push(['Token', tokenNo]);
+    metaRows.push(['Date', new Date(bill.created_at || bill.bill_date || Date.now()).toLocaleString('en-IN', {
+      day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit'
+    })]);
     if (orderType) metaRows.push(['Order', orderType + (table ? ' · ' + table : '')]);
     if (bill.customer_name && bill.customer_name !== 'Walk-in') metaRows.push(['Customer', bill.customer_name]);
     if (bill.customer_phone) metaRows.push(['Phone', bill.customer_phone]);
@@ -108,16 +117,24 @@
       ? '<div class="receipt-void">CANCELLED BILL</div>'
       : '';
 
+    // Only configured identity is printed. A blank profile must not produce
+    // empty headings or stray separators.
+    const businessName = String(business.business_name || '').trim();
+    const contact = [business.business_phone, business.business_email]
+      .map((v) => String(v || '').trim()).filter(Boolean).join(' | ');
+    const hasIdentity = Boolean(logo || businessName || business.business_address || contact || business.gst_number);
+
     return '<div class="receipt" data-width="' + width + '">' +
-      '<header class="receipt-head">' + logo +
-      '<h1 class="receipt-business">' + esc(business.business_name || 'NARIUS By Abhinash') + '</h1>' +
-      (business.business_address ? '<p class="receipt-address">' + esc(business.business_address) + '</p>' : '') +
-      (business.business_phone || business.business_email
-        ? '<p class="receipt-contact">' + esc([business.business_phone, business.business_email].filter(Boolean).join(' | ')) + '</p>' : '') +
-      (business.gst_number ? '<p class="receipt-contact">GSTIN: ' + esc(business.gst_number) + '</p>' : '') +
-      '</header>' +
+      (hasIdentity
+        ? '<header class="receipt-head">' + logo +
+          (businessName ? '<h1 class="receipt-business">' + esc(businessName) + '</h1>' : '') +
+          (business.business_address ? '<p class="receipt-address">' + esc(business.business_address) + '</p>' : '') +
+          (contact ? '<p class="receipt-contact">' + esc(contact) + '</p>' : '') +
+          (business.gst_number ? '<p class="receipt-contact">GSTIN: ' + esc(business.gst_number) + '</p>' : '') +
+          '</header>' +
+          '<div class="receipt-rule"></div>'
+        : '') +
       voidBanner +
-      '<div class="receipt-rule"></div>' +
       '<div class="receipt-meta">' + metaRows.map((row) =>
         '<div class="receipt-meta-row"><span>' + esc(row[0]) + '</span><span>' + esc(row[1]) + '</span></div>').join('') +
       '</div>' +
@@ -143,7 +160,7 @@
       (showQr && token
         ? '<div class="receipt-qr"><img data-bill-qr alt="QR code to view this bill"><p>Scan to view Bill and Menu</p></div>'
         : '') +
-      '<footer class="receipt-footer">' + esc(business.bill_footer || 'Powered via NARIUS By Abhinash') + '</footer>' +
+      '<footer class="receipt-footer">Powered via NARIUS By Abhinash</footer>' +
       (Number(bill.version) > 1 ? '<div class="receipt-version">Revised bill · Version ' + Number(bill.version) + '</div>' : '') +
       '</div>';
   }
@@ -163,5 +180,5 @@
     } catch (_) {}
   }
 
-  window.NariusReceipt = { html, paintQr, money, paymentLabel, orderTypeLabel };
+  window.NariusReceipt = { html, paintQr, money, paymentLabel, orderTypeLabel, formatToken };
 })();

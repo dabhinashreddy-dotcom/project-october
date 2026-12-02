@@ -291,3 +291,114 @@ work on 58 mm and 80 mm paper.
 See [PRINTING-GUIDE.md](../PRINTING-GUIDE.md). Browsers cannot choose a printer
 silently; the receipt and each KOT open their own print dialog, and the receipt
 waits for fonts/images before printing.
+
+## Daily tokens and product add-ons (December 2026)
+
+Migration `20261202_daily_tokens_and_product_addons` is additive: no existing
+row is deleted or rewritten, and every legacy order, KOT and bill keeps
+`token_no = null`.
+
+### Optional business profile
+
+`business_profiles.business_name` no longer has `NOT NULL`/a default, so a
+fresh profile can be saved completely blank. New optional columns:
+
+`business_timezone` (default `Asia/Kolkata`), `business_city`,
+`business_state`, `business_pincode`, `business_website`, `business_notes`.
+
+Bills and PDFs print a field only when it is set. The
+`Powered via NARIUS By Abhinash` footer is hard-coded in the RPC, the shared
+receipt renderer and the PDF generator, so it cannot be blanked from the UI.
+
+### Daily reset token
+
+| Column | Table |
+| --- | --- |
+| `token_no bigint`, `business_date date` | `orders`, `kots`, `bills` |
+
+```sql
+create table public.token_sequences (
+  user_id uuid not null references auth.users(id) on delete cascade,
+  business_date date not null,
+  last_number bigint not null default 0,
+  updated_at timestamptz not null default now(),
+  primary key (user_id, business_date)
+);
+```
+
+Unique indexes `orders_user_date_token_key` and `bills_user_date_token_key`
+guarantee a token is never reused within the same business date. `kots` uses a
+non-unique index because every KOT of one order intentionally shares the
+order's token.
+
+Token rules:
+
+- `narius_business_date(uid)` converts `now()` into the profile timezone and
+  falls back to `Asia/Kolkata`, so a blank profile cannot break billing.
+- `narius_allocate_token(uid)` upserts the `(user_id, business_date)` row and
+  increments `last_number` under the row lock. It is internal only.
+- `allocate_order_token(order_id)` assigns a token once and returns the stored
+  token on later calls. It is granted to `authenticated`.
+- A token is allocated on **Send KOT** or a confirmed **Save Order**; **Hold
+  Order** never allocates one.
+- `create_kot` and `create_bill_atomic` reuse the order token. A bill created
+  without an order receives a fresh token.
+- The same token is copied to the order, every KOT and the bill, and it is
+  retained even if the bill is generated after midnight.
+- Tokens print as three digits (`001`). `bill_no` remains a separate invoice
+  number and is unaffected.
+- There is no frontend counter. Two terminals cannot receive the same token.
+
+### Product-specific add-ons
+
+```sql
+create table public.product_addons (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  product_id uuid not null references public.products(id) on delete cascade,
+  addon_id uuid not null references public.addons(id) on delete cascade,
+  sort_order integer not null default 0,
+  created_at timestamptz not null default now(),
+  unique (product_id, addon_id)
+);
+```
+
+RLS policy `Users manage own product addons` uses the standard owner check. The
+POS shows only the groups mapped to the tapped product. The seed mapped every
+configured add-on group to the nine waffle/dessert categories (43 products, 430
+rows); other categories stay unmapped until an owner maps them in the product
+editor.
+
+### RPC changes
+
+| Function | Change |
+| --- | --- |
+| `save_order` | accepts `assign_token`; allocates a token only when true |
+| `update_order` | accepts `assign_token`; assigns once through `allocate_order_token` |
+| `create_kot` | reuses the order token, or allocates one and stores it on the order |
+| `create_bill_atomic` | accepts `token_no`/`business_date`, reuses the order token, links every KOT, no longer creates a KOT |
+| `attach_bill_order` | keeps bill/order/KOT tokens identical and rejects a mismatch |
+| `narius_bill_json` | returns `token_no`, `business_date` and the mandatory footer snapshot |
+| `get_public_bill` | returns `token_no`, `business_date` and the café URL fallback |
+| `narius_business_date` | new internal helper |
+| `narius_allocate_token` | new internal helper |
+| `allocate_order_token` | new RPC granted to `authenticated` |
+
+### Printing changes
+
+- **KOT**: kitchen only. Large token, large quantities, KOT number, date/time,
+  order type, table, customer and items/add-ons/notes. No business name, logo,
+  prices, GST, discount, payment or NARIUS credit.
+- **Bill**: logo/name/address/contact/GST only when configured, token row,
+  bill number, date/time, customer, order type/table, items/add-ons/variants,
+  totals/payment/balance, QR with “Scan to view Bill and Menu”, and the
+  mandatory footer. 58 mm and 80 mm use dynamic height and no clipping.
+- The customer receipt is printed automatically after a successful bill save;
+  the success panel offers Print, Download PDF, Share, and New Bill.
+
+### Storage
+
+Product image upload, display and storage paths were removed from the app.
+Business logos continue to live in `business-assets/<user_id>/logo/...`. The
+legacy `products.image_url` column is left in place (unused) so production data
+is never dropped by a migration.

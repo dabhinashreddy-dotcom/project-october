@@ -1,7 +1,7 @@
 // ============================================================================
 // NARIUS By Abhinash - Point of sale
-// Product grid + cart + orders + KOT + one atomic bill per session.
-// Unbilled orders never receive a bill number and never count as revenue.
+// Product grid + product-specific add-ons + orders + KOT + one atomic bill.
+// Tokens are allocated by the database once per order and reused everywhere.
 // ============================================================================
 
 (function () {
@@ -17,7 +17,8 @@
     customer: { id: null, name: '', phone: '' },
     payment: 'cash',
     split: { cash: 0, upi: 0, card: 0, credit: 0 },
-    discount: 0,
+    discountType: 'fixed',
+    discountValue: 0,
     notes: '',
     filter: 'all',
     search: '',
@@ -30,13 +31,14 @@
     orderStatus: 'open',
     heldCount: 0,
     lastKot: null,
-    forceBill: false,
     busy: false,
     kotBusy: false,
     locked: false,
     lastBill: null,
     nextBill: null,
     lineSeq: 0,
+    tokenNo: null,
+    businessDate: null,
     productTimer: null,
     customerTimer: null,
     phoneTimer: null,
@@ -55,6 +57,13 @@
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;')
       .replace(/'/g, '&#39;');
+  }
+
+  function formatToken(value) {
+    if (value == null || value === '') return '—';
+    const n = Number(value);
+    if (!Number.isFinite(n)) return String(value);
+    return String(n).padStart(3, '0');
   }
 
   function toast(message, kind) {
@@ -93,15 +102,13 @@
     return d;
   }
 
-  const kotMode = () => (state.profile && state.profile.kot_mode) || 'before_bill';
-
   // ------------------------------------------------------------------ totals
 
   function lineTotal(line) {
     return (Number(line.unit_price) + Number(line.addons_total || 0)) * Number(line.qty);
   }
 
-  function computeTotals() {
+  function grossTotals() {
     let subtotal = 0;
     let tax = 0;
     state.cart.forEach((line) => {
@@ -109,16 +116,47 @@
       subtotal += amount;
       tax += amount * ((Number(line.tax_rate) || 0) / 100);
     });
-    const gross = subtotal + tax;
-    const discount = Math.min(Math.max(Number(state.discount) || 0, 0), gross);
-    return { subtotal, tax, discount, total: Math.max(0, gross - discount) };
+    return { subtotal, tax, gross: subtotal + tax };
   }
 
-  function lineSignature(line) {
-    const addons = (line.addons || [])
-      .map((a) => (a.option_id || a.option || a.name || '') + ':' + (Number(a.price) || 0))
-      .sort().join(',');
-    return [line.product_id || '', line.variant_name || '', addons, line.note || ''].join('|');
+  function computeTotals() {
+    const base = grossTotals();
+    let discount = 0;
+    if (state.discountType === 'percent') {
+      const pct = Math.min(Math.max(Number(state.discountValue) || 0, 0), 100);
+      discount = base.gross * (pct / 100);
+    } else {
+      discount = Math.min(Math.max(Number(state.discountValue) || 0, 0), base.gross);
+    }
+    discount = Math.round(discount * 100) / 100;
+    return {
+      subtotal: base.subtotal,
+      tax: base.tax,
+      gross: base.gross,
+      discount,
+      total: Math.max(0, Math.round((base.gross - discount) * 100) / 100)
+    };
+  }
+
+  function addonKey(addon) {
+    return [addon.addon_id || addon.name || '', addon.option_id || addon.option || ''].join('|');
+  }
+
+  function lineSignature(productId, variantName, addons, note) {
+    const keys = (addons || []).map(addonKey).sort().join(',');
+    return [productId || '', variantName || '', keys, note || ''].join('|');
+  }
+
+  function lineKeyFromItem(item) {
+    return lineSignature(
+      item.product_id || '',
+      item.variant_name || '',
+      (item.addons || []).map((a) => ({
+        addon_id: a.addon_id || a.name || '',
+        option_id: a.option_id || a.option || ''
+      })),
+      item.note || ''
+    );
   }
 
   // ------------------------------------------------------------------ render
@@ -152,19 +190,22 @@
     return money(product.selling_price);
   }
 
+  function productQuantity(productId) {
+    return state.cart
+      .filter((line) => String(line.product_id) === String(productId))
+      .reduce((sum, line) => sum + Number(line.qty || 0), 0);
+  }
+
   function cardHtml(product) {
-    const image = product.image_url
-      ? '<img src="' + esc(product.image_url) + '" alt="" loading="lazy" onerror="this.remove()">'
-      : '';
-    const placeholder = product.image_url ? '' :
-      '<span class="product-placeholder">' + esc((product.name || '?').slice(0, 1).toUpperCase()) + '</span>';
-    return '<button type="button" class="product-card" data-product="' + esc(product.id) + '" aria-label="Add ' + esc(product.name) + '">' +
-      '<span class="product-thumb">' + image + placeholder + '</span>' +
+    const qty = productQuantity(product.id);
+    const selected = qty > 0 ? ' selected' : '';
+    return '<button type="button" class="product-card' + selected + '" data-product="' + esc(product.id) + '" aria-label="Add ' + esc(product.name) + '">' +
       '<span class="product-body">' +
       '<span class="product-name">' + esc(product.name) + '</span>' +
       '<span class="product-price">' + productPriceLabel(product) + '</span>' +
       '</span>' +
-      '<span class="product-add" aria-hidden="true">' + window.nariusIcon('plus', 16) + '</span>' +
+      (qty > 0 ? '<span class="product-qty" aria-label="' + qty + ' in order">' + qty + '</span>' : '') +
+      '<span class="product-add" aria-hidden="true">' + window.nariusIcon('plus', 15) + '</span>' +
       '</button>';
   }
 
@@ -225,7 +266,7 @@
     const sent = Number(line.sent_qty) || 0;
     const badge = sent >= Number(line.qty)
       ? '<span class="line-status sent">Sent</span>'
-      : (sent > 0 ? '<span class="line-status new">New</span>' : '<span class="line-status new">Not sent</span>');
+      : (sent > 0 ? '<span class="line-status new">Partly sent</span>' : '<span class="line-status new">Not sent</span>');
     return '<div class="cart-line" data-line="' + esc(line.line_id) + '">' +
       '<div class="cart-line-head">' +
       '<div class="cart-line-title"><p class="cart-line-name">' + esc(line.name) + variant + '</p>' +
@@ -239,7 +280,7 @@
       '<span>' + Number(line.qty) + '</span>' +
       '<button type="button" data-inc aria-label="Increase quantity">' + window.nariusIcon('plus', 14) + '</button>' +
       '</div>' +
-      '<button type="button" class="link-btn" data-addons>Add-ons / note</button>' +
+      '<button type="button" class="link-btn" data-addons>Customise</button>' +
       '<span class="cart-line-total">' + money(lineTotal(line)) + '</span>' +
       '</div>' +
       '</div>';
@@ -258,6 +299,7 @@
       wrap.innerHTML = state.cart.map(cartLineHtml).join('');
     }
     renderTotals();
+    renderProducts();
   }
 
   function renderTotals() {
@@ -266,9 +308,32 @@
     $('sum-tax').textContent = money(totals.tax);
     $('sum-total').textContent = money(totals.total);
     $('mobile-cart-total').textContent = money(totals.total);
+    const discountRow = $('discount-amount-row');
+    if (discountRow) discountRow.hidden = totals.discount <= 0;
+    const discountAmount = $('discount-amount');
+    if (discountAmount) discountAmount.textContent = '-' + money(totals.discount);
     const bar = $('mobile-cart-bar');
     if (bar) bar.classList.toggle('has-items', state.cart.length > 0);
     renderSplitSummary(totals);
+  }
+
+  function renderDiscountUi() {
+    document.querySelectorAll('#discount-type-toggle [data-discount-type]').forEach((button) => {
+      button.classList.toggle('active', button.dataset.discountType === state.discountType);
+    });
+    const prefix = $('discount-prefix');
+    if (prefix) prefix.textContent = state.discountType === 'percent' ? '%' : '₹';
+    const hint = $('discount-hint');
+    if (hint) {
+      hint.textContent = state.discountType === 'percent'
+        ? 'Percentage off the bill before payment.'
+        : 'Fixed amount off the bill.';
+    }
+    const input = $('discount-input');
+    if (input) {
+      input.max = state.discountType === 'percent' ? '100' : '';
+      input.step = state.discountType === 'percent' ? '0.01' : '0.01';
+    }
   }
 
   function renderSplitSummary(totals) {
@@ -292,6 +357,14 @@
     if (tableField) tableField.hidden = state.orderType !== 'dine_in';
   }
 
+  function renderToken() {
+    const chip = $('token-chip');
+    const label = $('token-label');
+    const has = state.tokenNo != null && state.tokenNo !== '';
+    if (chip) chip.hidden = !has;
+    if (label) label.textContent = formatToken(state.tokenNo);
+  }
+
   function renderActiveOrder() {
     const banner = $('active-order-banner');
     const text = $('active-order-text');
@@ -303,24 +376,11 @@
     const type = state.orderType === 'dine_in' ? 'Dine-in' : 'Takeaway';
     const table = state.tableNo ? ' · Table ' + state.tableNo : '';
     const status = state.orderStatus === 'held' ? 'Held' : 'Open';
+    const token = state.tokenNo != null ? ' · Token ' + formatToken(state.tokenNo) : '';
     banner.hidden = false;
     if (text) {
       text.innerHTML = 'Resumed <strong>Order #' + esc(state.activeOrder.order_no) + '</strong> · ' +
-        esc(status) + ' · ' + esc(type) + esc(table);
-    }
-  }
-
-  function updateKotModeUi() {
-    const button = $('generate-bill-btn');
-    if (!button) return;
-    if (kotMode() === 'kot_only' && !state.forceBill) {
-      button.disabled = true;
-      button.title = 'KOT-only mode: save the order and finalize it from Orders.';
-      button.innerHTML = 'KOT only — use Save Order';
-    } else {
-      button.disabled = false;
-      button.title = '';
-      button.innerHTML = window.nariusIcon('billing', 18) + ' Generate Bill';
+        esc(status) + ' · ' + esc(type) + esc(table) + esc(token);
     }
   }
 
@@ -328,20 +388,23 @@
 
   function addProduct(product) {
     if (state.locked) return;
-    if (product.has_variants && product.variants && product.variants.length) {
-      openVariantModal(product);
+    const hasVariants = product.has_variants && product.variants && product.variants.length;
+    const hasAddons = product.addons && product.addons.length;
+    if (!hasVariants && !hasAddons) {
+      pushLine(product, null, [], '', 1);
       return;
     }
-    pushLine(product, null);
+    openProductModal(product, null);
   }
 
-  function pushLine(product, variant) {
+  function pushLine(product, variant, addons, note, qty) {
+    const quantity = Math.max(1, Number(qty) || 1);
     const variantName = variant ? variant.name : null;
     const unitPrice = variant ? Number(variant.price) : Number(product.selling_price) || 0;
-    const signature = product.id + '|' + (variantName || '') + '|';
+    const signature = lineSignature(product.id, variantName, addons, note);
     const existing = state.cart.find((line) => line.signature === signature);
     if (existing) {
-      existing.qty += 1;
+      existing.qty += quantity;
     } else {
       state.lineSeq += 1;
       state.cart.push({
@@ -352,10 +415,10 @@
         variant_name: variantName,
         unit_price: unitPrice,
         tax_rate: Number(product.gst_rate) || 0,
-        qty: 1,
-        addons: [],
-        addons_total: 0,
-        note: '',
+        qty: quantity,
+        addons: addons || [],
+        addons_total: (addons || []).reduce((sum, a) => sum + (Number(a.price) || 0), 0),
+        note: note || '',
         sent_qty: 0
       });
     }
@@ -408,36 +471,11 @@
     document.body.classList.remove('modal-open');
   }
 
-  function openVariantModal(product) {
-    const buttons = product.variants.map((variant, index) =>
-      '<button type="button" class="variant-option" data-variant="' + index + '">' +
-      '<span>' + esc(variant.name) + '</span><strong>' + money(variant.price) + '</strong></button>').join('');
-    openModal(
-      '<div class="modal-head"><div><h2>' + esc(product.name) + '</h2><p>Choose a size</p></div>' +
-      '<button type="button" class="icon-btn" data-modal-close aria-label="Close">' + window.nariusIcon('close', 18) + '</button></div>' +
-      '<div class="variant-list">' + buttons + '</div>',
-      {
-        after: (root) => {
-          root.querySelectorAll('[data-variant]').forEach((button) => {
-            button.addEventListener('click', () => {
-              const variant = product.variants[Number(button.dataset.variant)];
-              closeModal();
-              pushLine(product, variant);
-            });
-          });
-        }
-      }
-    );
-  }
-
-  function openAddonModal(line) {
-    const groups = state.catalog.addons || [];
-    const selected = new Map();
-    (line.addons || []).forEach((a) => {
-      selected.set(a.addon_id + '|' + (a.option_id || a.option || ''), a);
-    });
-
-    const groupHtml = groups.length ? groups.map((group) => {
+  function addonGroupsHtml(groups, selected) {
+    if (!groups || !groups.length) {
+      return '<p class="addon-empty">No add-ons for this product.</p>';
+    }
+    return groups.map((group) => {
       const options = (group.options || []).map((option) => {
         const key = group.id + '|' + option.id;
         const isOn = selected.has(key);
@@ -450,25 +488,73 @@
       return '<div class="addon-group"><h3>' + esc(group.name) +
         (group.selection_type === 'single' ? '<span class="addon-tag">Choose one</span>' : '') +
         '</h3><div class="addon-options">' + options + '</div></div>';
-    }).join('') : '<p class="text-muted">No add-ons are configured.</p>';
+    }).join('');
+  }
+
+  function openProductModal(product, line) {
+    const editing = Boolean(line);
+    const groups = product.addons || [];
+    const variants = product.variants || [];
+    let variant = null;
+    if (variants.length) {
+      variant = line && line.variant_name
+        ? variants.find((v) => v.name === line.variant_name) || variants[0]
+        : variants[0];
+    }
+    const selected = new Map();
+    (line ? line.addons || [] : []).forEach((a) => {
+      selected.set(a.addon_id + '|' + (a.option_id || a.option || ''), a);
+    });
+
+    const variantHtml = variants.length
+      ? '<div class="variant-block compact"><span class="modal-label">Size</span><div class="variant-list inline">' +
+        variants.map((v, index) =>
+          '<button type="button" class="variant-option' + (v === variant ? ' active' : '') + '" data-variant="' + index + '">' +
+          '<span>' + esc(v.name) + '</span><strong>' + money(v.price) + '</strong></button>').join('') +
+        '</div></div>'
+      : '';
 
     openModal(
-      '<div class="modal-head"><div><h2>Add-ons &amp; note</h2><p>' + esc(line.name) +
-      (line.variant_name ? ' · ' + esc(line.variant_name) : '') + '</p></div>' +
+      '<div class="modal-head"><div><h2>' + esc(product.name) + '</h2>' +
+      '<p>' + esc(product.category_name || '') + '</p></div>' +
       '<button type="button" class="icon-btn" data-modal-close aria-label="Close">' + window.nariusIcon('close', 18) + '</button></div>' +
-      '<div class="addon-groups">' + groupHtml + '</div>' +
-      '<div class="field mt-2"><label for="line-note">Special instruction for the kitchen</label>' +
-      '<input type="text" id="line-note" maxlength="120" placeholder="e.g. no chocolate sauce" value="' + esc(line.note || '') + '"></div>' +
-      '<div class="modal-foot"><button type="button" class="btn btn-ghost" data-modal-close>Cancel</button>' +
-      '<button type="button" class="btn btn-primary" id="save-addons">Apply</button></div>',
+      variantHtml +
+      '<div class="addon-groups" id="product-addon-groups">' + addonGroupsHtml(groups, selected) + '</div>' +
+      '<div class="field mt-2"><label for="line-note">Kitchen instruction</label>' +
+      '<input type="text" id="line-note" maxlength="120" placeholder="e.g. no chocolate sauce" value="' + esc(line ? line.note || '' : '') + '"></div>' +
+      '<div class="modal-price-row"><span>Line total</span><strong id="modal-line-total">₹0.00</strong></div>' +
+      '<div class="modal-foot">' +
+      '<button type="button" class="btn btn-ghost" data-modal-close>Cancel</button>' +
+      (groups.length && !editing ? '<button type="button" class="btn btn-outline" id="skip-addons">Skip add-ons</button>' : '') +
+      '<button type="button" class="btn btn-primary" id="add-to-order">' + (editing ? 'Update item' : 'Add to Order') + '</button>' +
+      '</div>',
       {
         after: (root) => {
+          const totalEl = root.querySelector('#modal-line-total');
+          const qty = line ? Number(line.qty) || 1 : 1;
+          const recalc = () => {
+            const unit = variant ? Number(variant.price) : Number(product.selling_price) || 0;
+            const addonsTotal = Array.from(selected.values())
+              .reduce((sum, a) => sum + (Number(a.price) || 0), 0);
+            if (totalEl) totalEl.textContent = money((unit + addonsTotal) * qty);
+          };
+
+          root.querySelectorAll('[data-variant]').forEach((button) => {
+            button.addEventListener('click', () => {
+              variant = variants[Number(button.dataset.variant)];
+              root.querySelectorAll('[data-variant]').forEach((other) => other.classList.remove('active'));
+              button.classList.add('active');
+              recalc();
+            });
+          });
+
           root.querySelectorAll('.addon-option').forEach((button) => {
             button.addEventListener('click', () => {
               const key = button.dataset.group + '|' + button.dataset.option;
               if (selected.has(key)) {
                 selected.delete(key);
                 button.classList.remove('active');
+                recalc();
                 return;
               }
               if (button.dataset.single === '1') {
@@ -485,21 +571,33 @@
                 price: Number(button.dataset.price) || 0
               });
               button.classList.add('active');
+              recalc();
             });
           });
-          const save = root.querySelector('#save-addons');
-          if (save) {
-            save.addEventListener('click', () => {
-              const note = (root.querySelector('#line-note')?.value || '').trim();
+
+          const commit = (withAddons) => {
+            const note = (root.querySelector('#line-note')?.value || '').trim();
+            const addons = withAddons ? Array.from(selected.values()) : [];
+            if (editing) {
               updateLine(line.line_id, (row) => {
-                row.addons = Array.from(selected.values());
-                row.addons_total = row.addons.reduce((sum, a) => sum + (Number(a.price) || 0), 0);
+                row.variant_name = variant ? variant.name : null;
+                row.unit_price = variant ? Number(variant.price) : Number(product.selling_price) || 0;
+                row.addons = addons;
+                row.addons_total = addons.reduce((sum, a) => sum + (Number(a.price) || 0), 0);
                 row.note = note;
+                row.signature = lineSignature(row.product_id, row.variant_name, addons, note);
                 row._resend = true;
               });
               closeModal();
-            });
-          }
+              return;
+            }
+            pushLine(product, variant, addons, note, qty);
+            closeModal();
+          };
+
+          root.querySelector('#add-to-order')?.addEventListener('click', () => commit(true));
+          root.querySelector('#skip-addons')?.addEventListener('click', () => commit(false));
+          recalc();
         }
       }
     );
@@ -527,6 +625,7 @@
               const type = order.order_type === 'takeaway' ? 'Takeaway' : 'Dine-in';
               return '<div class="held-order-card">' +
                 '<div class="held-order-main"><strong>Order #' + esc(order.order_no) + '</strong>' +
+                (order.token_no != null ? '<span class="token-badge">Token ' + formatToken(order.token_no) + '</span>' : '') +
                 '<span class="badge">' + esc(order.status === 'held' ? 'Held' : 'Saved') + '</span>' +
                 '<p>' + esc(type) + (order.table_no ? ' · Table ' + esc(order.table_no) : '') +
                 (order.customer_name ? ' · ' + esc(order.customer_name) : '') + '</p>' +
@@ -709,13 +808,14 @@
     }));
   }
 
-  function orderPayload(status) {
+  function orderPayload(status, assignToken) {
     const totals = computeTotals();
     const phone = normalisePhone($('customer-phone')?.value);
     const name = ($('customer-name')?.value || '').trim();
     return {
       client_token: state.activeOrder ? (state.activeOrder.client_token || state.orderClientToken) : state.orderClientToken,
       status,
+      assign_token: Boolean(assignToken),
       order_type: state.orderType,
       table_no: state.orderType === 'dine_in' ? (($('table-no')?.value || '').trim() || null) : null,
       customer_name: name || null,
@@ -731,19 +831,28 @@
     };
   }
 
-  async function persistOrder(status) {
+  function syncTokenFromOrder(order) {
+    if (!order) return;
+    if (order.token_no != null) state.tokenNo = order.token_no;
+    if (order.business_date) state.businessDate = order.business_date;
+    renderToken();
+  }
+
+  async function persistOrder(status, assignToken) {
     if (!state.cart.length) throw new Error('Add at least one product first.');
-    const payload = orderPayload(status || state.orderStatus || 'open');
+    const nextStatus = status || state.orderStatus || 'open';
+    const payload = orderPayload(nextStatus, assignToken);
     let order;
     if (state.activeOrder) {
-      order = await window.db.updateOrder(state.activeOrder.id, { ...payload, status });
+      order = await window.db.updateOrder(state.activeOrder.id, { ...payload, status: nextStatus });
     } else {
       payload.client_token = state.orderClientToken || newToken();
       state.orderClientToken = payload.client_token;
       order = await window.db.saveOrder(payload);
     }
     state.activeOrder = order;
-    state.orderStatus = order.status || status;
+    state.orderStatus = order.status || nextStatus;
+    syncTokenFromOrder(order);
     renderActiveOrder();
     return order;
   }
@@ -771,20 +880,22 @@
       if (order.status === 'billed') throw new Error('This order is already billed.');
       state.activeOrder = order;
       state.orderStatus = order.status;
-      state.forceBill = true;
       state.orderType = order.order_type === 'takeaway' ? 'takeaway' : 'dine_in';
       state.tableNo = order.table_no || '';
       state.kitchenNotes = order.kitchen_notes || '';
       state.customer = { id: null, name: order.customer_name || '', phone: order.customer_phone || '' };
-      state.discount = Number(order.discount_amount) || 0;
+      state.discountType = 'fixed';
+      state.discountValue = Number(order.discount_amount) || 0;
       state.notes = order.notes || '';
       state.orderClientToken = order.client_token || newToken();
+      state.tokenNo = order.token_no != null ? order.token_no : null;
+      state.businessDate = order.business_date || null;
       state.lineSeq = 0;
       state.cart = (order.items || []).map((item) => {
         state.lineSeq += 1;
         return {
           line_id: 'l' + state.lineSeq,
-          signature: 'held-' + state.lineSeq,
+          signature: lineKeyFromItem(item),
           product_id: item.product_id || null,
           name: item.product_name || item.name || 'Item',
           variant_name: item.variant_name || null,
@@ -804,7 +915,7 @@
       if ($('kitchen-notes')) $('kitchen-notes').value = state.kitchenNotes;
       if ($('bill-notes')) $('bill-notes').value = state.notes;
       const discountInput = $('discount-input');
-      if (discountInput) discountInput.value = String(state.discount || 0);
+      if (discountInput) discountInput.value = String(state.discountValue || 0);
       if (order.payment_method) setPayment(order.payment_method);
 
       // Quantities already sent to the kitchen become the baseline for the
@@ -813,20 +924,20 @@
         const kots = await window.db.getKots({ orderId: order.id, limit: 100 });
         const sent = {};
         kots.forEach((kot) => (kot.items || []).forEach((item) => {
-          const key = [item.product_id || '', item.variant_name || ''].join('|');
+          const key = lineKeyFromItem(item);
           sent[key] = (sent[key] || 0) + (Number(item.quantity || item.qty) || 0);
         }));
         state.cart.forEach((line) => {
-          const key = [line.product_id || '', line.variant_name || ''].join('|');
-          line.sent_qty = Math.min(line.qty, sent[key] || 0);
+          line.sent_qty = Math.min(line.qty, sent[line.signature] || 0);
         });
       } catch (_) {}
 
       hideSuggestions();
       renderOrderType();
+      renderDiscountUi();
+      renderToken();
       renderActiveOrder();
       renderCart();
-      updateKotModeUi();
       refreshHeldCount();
       error('');
       toast('Order #' + order.order_no + ' resumed.', 'success');
@@ -850,7 +961,9 @@
       variant_name: line.variant_name || null,
       quantity: delta,
       addons: (line.addons || []).map((a) => ({
+        addon_id: a.addon_id || null,
         name: a.name,
+        option_id: a.option_id || null,
         option: a.option || null,
         price: 0,
         quantity: 1
@@ -875,7 +988,9 @@
     state.kotBusy = true;
     error('');
     try {
-      const order = await persistOrder(state.orderStatus || 'open');
+      // Sending to the kitchen is the moment an order earns its token. The
+      // database allocates it once and every later KOT/bill reuses it.
+      const order = await persistOrder('open', true);
       const token = newToken();
       const kot = await window.db.createKot({
         client_token: token,
@@ -888,6 +1003,10 @@
       });
       pending.forEach((row) => { row.line.sent_qty = Number(row.line.qty); });
       state.lastKot = kot;
+      if (kot.token_no != null) state.tokenNo = kot.token_no;
+      if (kot.business_date) state.businessDate = kot.business_date;
+      renderToken();
+      renderActiveOrder();
       const printButton = $('print-kot-btn');
       if (printButton) printButton.hidden = false;
       renderCart();
@@ -897,7 +1016,7 @@
         const printed = window.NariusPrint.printKot(kot, state.profile, { width: 80 });
         if (printed) window.db.markKotPrinted(kot.id).catch(() => {});
       }
-      if (!opts.quiet) toast('KOT #' + kot.kot_no + ' sent to the kitchen.', 'success');
+      if (!opts.quiet) toast('KOT #' + kot.kot_no + ' sent · Token ' + formatToken(kot.token_no), 'success');
       return kot;
     } catch (err) {
       error('KOT was not saved: ' + (err.message || 'unknown error'));
@@ -954,6 +1073,9 @@
     const profile = state.profile || {};
     return {
       client_token: state.clientToken,
+      order_id: order ? order.id : null,
+      token_no: order && order.token_no != null ? order.token_no : null,
+      business_date: order && order.business_date ? order.business_date : null,
       order_type: state.orderType,
       table_no: state.orderType === 'dine_in' ? (($('table-no')?.value || '').trim() || null) : null,
       kitchen_notes: ($('kitchen-notes')?.value || '').trim() || null,
@@ -961,7 +1083,7 @@
       customer_phone: phone || null,
       subtotal: totals.subtotal,
       discount_amount: totals.discount,
-      discount_type: 'fixed',
+      discount_type: state.discountType,
       tax_amount: totals.tax,
       total_amount: totals.total,
       payment_method: state.payment,
@@ -972,7 +1094,7 @@
       items,
       payments,
       business_snapshot: {
-        business_name: profile.business_name || 'NARIUS By Abhinash',
+        business_name: profile.business_name || '',
         business_address: profile.business_address || '',
         business_phone: profile.business_phone || '',
         business_email: profile.business_email || '',
@@ -980,7 +1102,7 @@
         business_logo_url: profile.business_logo_url || null,
         currency: profile.currency || 'INR',
         tax_name: profile.tax_name || 'GST',
-        bill_footer: profile.bill_footer || 'Powered via NARIUS By Abhinash',
+        bill_footer: 'Powered via NARIUS By Abhinash',
         receipt_width: Number(profile.receipt_width) || 80,
         show_qr: profile.show_qr !== false
       }
@@ -992,8 +1114,20 @@
       error('Add at least one product to the bill.');
       return false;
     }
-    if (totals.total <= 0) {
+    if (totals.gross <= 0) {
       error('The bill total must be greater than zero.');
+      return false;
+    }
+    if (state.discountType === 'percent' && (Number(state.discountValue) || 0) > 100) {
+      error('Percentage discount cannot be more than 100%.');
+      return false;
+    }
+    if (state.discountType === 'fixed' && (Number(state.discountValue) || 0) > totals.gross) {
+      error('Fixed discount cannot be more than the bill subtotal and tax.');
+      return false;
+    }
+    if (totals.total <= 0) {
+      error('The bill total after discount must be greater than zero.');
       return false;
     }
     const phone = normalisePhone($('customer-phone')?.value);
@@ -1012,10 +1146,6 @@
   async function generateBill() {
     if (state.busy || state.locked) return;
     error('');
-    if (kotMode() === 'kot_only' && !state.forceBill) {
-      error('KOT-only mode is enabled. Use Save Order and finalize it from the Orders page.');
-      return;
-    }
 
     const totals = computeTotals();
     if (!validateCart(totals)) return;
@@ -1038,57 +1168,37 @@
     }
 
     try {
-      // Kitchen-first: any unsent item becomes a KOT before the invoice exists.
-      if (unsentLines().length) {
-        const kot = await sendKotInternal({ quiet: true });
-        if (!kot) {
-          // Keep the cart and stop: never issue a bill without the kitchen ticket
-          // in a KOT-first workflow.
-          if (kotMode() === 'before_bill') throw new Error('The KOT could not be created. Bill not generated.');
-        }
-      }
-
-      const order = await persistOrder('open');
+      // Every bill belongs to an order so the token is stored once and can be
+      // printed on the bill, every KOT and the order history.
+      const order = await persistOrder('open', true);
       const payload = buildPayload(totals, order);
-      payload.customer_name = ($('customer-name')?.value || '').trim() || null;
       const bill = await window.db.createBillAtomic(payload);
-      let full = bill;
-      let attachError = null;
-      try {
-        full = await window.db.attachBillOrder(
-          bill.id,
-          order ? order.id : null,
-          state.orderType,
-          state.orderType === 'dine_in' ? (($('table-no')?.value || '').trim() || null) : null,
-          ($('kitchen-notes')?.value || '').trim() || null
-        ) || bill;
-      } catch (err) {
-        // The bill already exists, so never claim it failed. The order link and
-        // table number can still be corrected from Sales History.
-        attachError = err;
-        try {
-          full = await window.db.getBillFull(bill.id);
-        } catch (_) {}
-      }
-      state.lastBill = full;
+      state.lastBill = bill;
       state.orderStatus = 'billed';
       state.locked = true;
-      showSuccess(full);
-      if (attachError) {
-        toast('Bill saved, but linking it to the order failed: ' + attachError.message, 'error');
-      } else {
-        toast('Bill No. ' + full.bill_no + ' saved.', 'success');
-      }
+      if (bill.token_no != null) state.tokenNo = bill.token_no;
+      if (bill.business_date) state.businessDate = bill.business_date;
+      showSuccess(bill);
       refreshNextBill();
       refreshHeldCount();
+
+      // Auto-print the customer receipt once the bill is safely stored.
+      try {
+        if (window.NariusPrint && window.NariusPrint.printReceipt) {
+          window.NariusPrint.printReceipt(bill, state.profile, {
+            width: Number(state.profile && state.profile.receipt_width) || 80
+          });
+        }
+      } catch (_) {}
+
+      toast('Bill No. ' + bill.bill_no + ' saved · Token ' + formatToken(bill.token_no), 'success');
     } catch (err) {
       error('Bill was not saved: ' + (err.message || 'unknown error') + '. Your cart is safe — try again.');
       toast('Bill could not be saved. Cart kept.', 'error');
     } finally {
       state.busy = false;
       if (button && !state.locked) {
-        error($('pos-error')?.textContent || '');
-        button.disabled = kotMode() === 'kot_only' && !state.forceBill;
+        button.disabled = false;
         button.innerHTML = button.dataset.label || (window.nariusIcon('billing', 18) + ' Generate Bill');
       }
     }
@@ -1099,18 +1209,25 @@
     error('');
     const totals = computeTotals();
     if (!validateCart(totals)) return;
+
+    let assignToken = false;
+    if (status === 'open' && !(state.activeOrder && state.activeOrder.token_no != null)) {
+      assignToken = window.confirm(
+        'Assign a token number now?\n\nYes: the order gets a token and can go to the kitchen.\nNo: save it as a pending order without a token.'
+      );
+    } else if (status === 'open' && state.activeOrder && state.activeOrder.token_no != null) {
+      assignToken = true;
+    }
+
     state.busy = true;
     const button = status === 'held' ? $('hold-order-btn') : $('save-order-btn');
     if (button) button.disabled = true;
     try {
-      // Sending the kitchen ticket first is useful for both held and saved
-      // orders: the kitchen starts while payment is still open.
-      if (status === 'open' && unsentLines().length) {
-        await sendKotInternal({ quiet: true });
-      }
-      const order = await persistOrder(status);
-      toast((status === 'held' ? 'Order #' + order.order_no + ' held.' : 'Order #' + order.order_no + ' saved without a bill.'),
-        'success');
+      const order = await persistOrder(status, assignToken);
+      const tokenText = order.token_no != null ? ' · Token ' + formatToken(order.token_no) : '';
+      toast(status === 'held'
+        ? 'Order #' + order.order_no + ' held' + tokenText + '.'
+        : 'Order #' + order.order_no + ' saved without a bill' + tokenText + '.', 'success');
       resetSession(true);
       refreshHeldCount();
     } catch (err) {
@@ -1129,12 +1246,15 @@
     if (panel) panel.hidden = false;
     const number = $('success-bill-no');
     if (number) number.textContent = String(bill.bill_no);
+    const token = $('success-token');
+    if (token) token.textContent = formatToken(bill.token_no);
     const label = $('next-bill-label');
-    if (label) label.textContent = String(bill.bill_no);
+    if (label) label.textContent = String(Number(bill.bill_no) + 1);
     const bar = $('mobile-cart-bar');
     if (bar) bar.classList.remove('has-items');
     const kotButton = $('print-kot-btn');
     if (kotButton) kotButton.hidden = !state.lastKot;
+    renderToken();
     closeMobileCart();
   }
 
@@ -1148,7 +1268,8 @@
     state.lookupCustomer = null;
     state.payment = 'cash';
     state.split = { cash: 0, upi: 0, card: 0, credit: 0 };
-    state.discount = 0;
+    state.discountType = 'fixed';
+    state.discountValue = 0;
     state.notes = '';
     state.clientToken = newToken();
     state.orderClientToken = newToken();
@@ -1157,12 +1278,13 @@
     state.kitchenNotes = '';
     state.activeOrder = null;
     state.orderStatus = 'open';
-    state.forceBill = false;
     state.lastKot = null;
     state.busy = false;
     state.kotBusy = false;
     state.locked = false;
     state.lastBill = null;
+    state.tokenNo = null;
+    state.businessDate = null;
 
     ['customer-name', 'customer-phone', 'bill-notes', 'table-no', 'kitchen-notes'].forEach((id) => {
       const el = $(id);
@@ -1191,9 +1313,10 @@
     error('');
     setPayment('cash');
     renderOrderType();
+    renderDiscountUi();
+    renderToken();
     renderActiveOrder();
     renderCart();
-    updateKotModeUi();
     refreshNextBill();
     $('product-search')?.focus();
   }
@@ -1236,6 +1359,13 @@
 
   async function printBill() {
     if (!state.lastBill) return;
+    const width = Number(state.profile && state.profile.receipt_width) || 80;
+    if (window.NariusPrint && window.NariusPrint.printReceipt) {
+      const printed = window.NariusPrint.printReceipt(state.lastBill, state.profile, { width });
+      if (printed) return;
+    }
+    // Fallback: open the customer bill page, which prints itself once the
+    // logo and QR are ready.
     window.open('bill.html?token=' + encodeURIComponent(state.lastBill.public_token) + '&print=1', '_blank');
   }
 
@@ -1319,7 +1449,18 @@
       else if (event.target.closest('[data-remove]')) updateLine(lineId, (line) => { line.qty = 0; });
       else if (event.target.closest('[data-addons]')) {
         const line = state.cart.find((l) => l.line_id === lineId);
-        if (line) openAddonModal(line);
+        if (!line) return;
+        const product = state.catalog.products.find((p) => String(p.id) === String(line.product_id));
+        if (product) openProductModal(product, line);
+        else openProductModal({
+          id: line.product_id,
+          name: line.name,
+          category_name: '',
+          selling_price: line.unit_price,
+          gst_rate: line.tax_rate,
+          addons: [],
+          variants: []
+        }, line);
       }
     });
 
@@ -1331,8 +1472,19 @@
       renderCart();
     });
 
+    $('discount-type-toggle')?.addEventListener('click', (event) => {
+      const button = event.target.closest('[data-discount-type]');
+      if (!button || state.locked) return;
+      state.discountType = button.dataset.discountType === 'percent' ? 'percent' : 'fixed';
+      state.discountValue = 0;
+      const input = $('discount-input');
+      if (input) input.value = '0';
+      renderDiscountUi();
+      renderTotals();
+    });
+
     $('discount-input')?.addEventListener('input', (event) => {
-      state.discount = Number(event.target.value) || 0;
+      state.discountValue = Number(event.target.value) || 0;
       renderTotals();
     });
 
@@ -1429,6 +1581,7 @@
     bindEvents();
     setPayment('cash');
     renderOrderType();
+    renderDiscountUi();
 
     try {
       const [catalog, profile] = await Promise.all([
@@ -1446,7 +1599,7 @@
       renderCategoryFilters();
       renderProducts();
       renderCart();
-      updateKotModeUi();
+      renderToken();
       refreshNextBill();
       refreshHeldCount();
 

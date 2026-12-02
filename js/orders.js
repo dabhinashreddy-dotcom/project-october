@@ -41,6 +41,12 @@
     return (items || []).reduce((sum, item) => sum + (Number(item.qty || item.quantity) || 0), 0);
   }
 
+  function tokenText(value) {
+    if (value == null || value === '') return '';
+    const n = Number(value);
+    return Number.isFinite(n) ? String(Math.trunc(n)).padStart(3, '0') : String(value);
+  }
+
   function render(term) {
     const wrap = $('orders-list');
     if (!wrap) return;
@@ -58,12 +64,14 @@
 
     wrap.innerHTML = rows.map((order) => {
       const type = order.order_type === 'takeaway' ? 'Takeaway' : 'Dine-in';
+      const token = tokenText(order.token_no);
       const when = new Date(order.updated_at || order.created_at).toLocaleString('en-IN', {
         day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit'
       });
       return '<div class="held-order-card order-row-card">' +
         '<div class="held-order-main">' +
         '<div class="order-row-title"><strong>Order #' + esc(order.order_no) + '</strong>' +
+        (token ? '<span class="token-badge">Token ' + esc(token) + '</span>' : '') +
         '<span class="badge ' + (order.status === 'held' ? 'badge-warning' : 'badge-info') + '">' +
         esc(order.status === 'held' ? 'Held' : 'Saved — no bill') + '</span></div>' +
         '<p>' + esc(type) + (order.table_no ? ' · Table ' + esc(order.table_no) : '') +
