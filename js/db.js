@@ -737,7 +737,7 @@
     });
     const normalized = products.map((p) => ({
       ...p,
-      category_name: (categoryById[p.category_id] && categoryById[p.category_id].name) || p.category || 'Uncategorised',
+      category_name: (categoryById[p.category_id] && categoryById[p.category_id].name) || 'Uncategorised',
       variants: variantsByProduct[p.id] || [],
       addons: addonsByProduct[p.id] || [],
       addon_ids: (addonsByProduct[p.id] || []).map((a) => a.id)

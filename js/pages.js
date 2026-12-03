@@ -680,7 +680,7 @@
       }
       const categoryName = (p) => {
         const match = categories.find((c) => c.id === p.category_id);
-        return (match && match.name) || p.category || 'Uncategorised';
+        return (match && match.name) || 'Uncategorised';
       };
       const addonCount = (productId) =>
         productAddonRows.filter((row) => String(row.product_id) === String(productId)).length;
@@ -724,10 +724,6 @@
           $('p-min').value = product.min_stock_level || 0;
           $('p-track').checked = product.track_inventory === true;
           fillCategorySelect(product.category_id);
-          if (!product.category_id && product.category) {
-            const match = categories.find((c) => c.name.toLowerCase() === String(product.category).toLowerCase());
-            if (match) $('p-category').value = match.id;
-          }
           $('p-has-variants').checked = Boolean(product.has_variants);
           $('p-variants-wrap').hidden = !product.has_variants;
           $('p-variants').innerHTML = '';
@@ -861,7 +857,6 @@
           name,
           selling_price: price,
           category_id: category ? category.id : null,
-          category: category ? category.name : '',
           description: ($('p-description').value || '').trim(),
           gst_rate: Number($('p-gst').value) || 0,
           sku: ($('p-sku').value || '').trim(),
@@ -1801,9 +1796,11 @@
           row.name || '', row.phone || '', row.email || '', row.address || '', row.gst_number || '',
           Number(row.total_purchases) || 0, Number(row.outstanding_balance) || 0
         ]));
+        const categoryNames = {};
+        (data.categories || []).forEach((row) => { categoryNames[row.id] = row.name; });
         const products = [['Product', 'Category', 'Price', 'GST %', 'Stock', 'Active']];
         data.products.forEach((row) => products.push([
-          row.name || '', row.category || '', Number(row.selling_price) || 0,
+          row.name || '', categoryNames[row.category_id] || '', Number(row.selling_price) || 0,
           Number(row.gst_rate) || 0, Number(row.stock_quantity) || 0, row.is_active === false ? 'No' : 'Yes'
         ]));
         const expenses = [['Date', 'Category', 'Description', 'Amount']];
@@ -1892,8 +1889,24 @@
       return data;
     };
 
+    // Columns removed from the live schema. Older backups may still contain
+    // them, so strip them before upserting instead of failing the restore.
+    const removedFields = {
+      products: ['category', 'image_url'],
+      business_profiles: ['invoice_template', 'primary_color', 'kot_mode'],
+      bills: ['offline_id']
+    };
+
     const restoreTable = async (table, rows, conflict) => {
       if (!Array.isArray(rows) || !rows.length) return 0;
+      const drop = removedFields[table];
+      if (drop) {
+        rows = rows.map((row) => {
+          const copy = { ...row };
+          drop.forEach((key) => delete copy[key]);
+          return copy;
+        });
+      }
       let written = 0;
       for (let i = 0; i < rows.length; i += 200) {
         const chunk = rows.slice(i, i + 200);
