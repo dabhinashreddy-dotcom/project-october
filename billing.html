@@ -4,9 +4,12 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>New Bill - NARIUS By Abhinash</title>
-  <meta name="theme-color" content="#F4C542">
+  <meta name="theme-color" content="#E3B341">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="manifest" href="manifest.json">
+  <link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="NARIUS">
   <link rel="stylesheet" href="css/style.css">
   <script>try{var t=localStorage.getItem('narius_theme');if(!t){t=window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';}document.documentElement.setAttribute('data-theme',t);}catch(e){}</script>
 </head>
@@ -15,8 +18,7 @@
     <nav class="top-nav">
       <div class="nav-brand">
         <button class="hamburger" id="nav-toggle" aria-label="Open menu" aria-expanded="false"><span></span><span></span><span></span></button>
-        <div class="logo-icon">N</div>
-        <span>NARIUS</span>
+        <img class="nav-wordmark" src="assets/brand/narius-logo.png" alt="NARIUS By Abhinash">
       </div>
       <div class="nav-actions">
         <span class="status-pill" id="offline-status"><span class="status-dot"></span>Online</span>
@@ -27,7 +29,7 @@
 
     <div class="app-body">
       <aside class="sidebar">
-        <div class="sidebar-brand"><div class="logo-icon">N</div><span>NARIUS</span></div>
+        <div class="sidebar-brand"><img class="sidebar-wordmark" src="assets/brand/narius-logo-white.png" alt="NARIUS By Abhinash"></div>
         <ul class="sidebar-nav">
           <li><a href="dashboard.html"><span class="nav-icon" data-icon="dashboard"></span> Dashboard</a></li>
           <li><a href="billing.html" class="active"><span class="nav-icon" data-icon="billing"></span> New Billing</a></li>
@@ -46,20 +48,24 @@
       </aside>
 
       <main class="main-content pos-main">
-        <header class="page-header pos-header">
-          <div>
-            <h1>New Bill</h1>
-            <p>Pick products, add kitchen notes, take payment and print.</p>
+        <div class="pos-workspace-bar">
+          <div class="pos-workspace-brand">
+            <img class="pos-wordmark" src="assets/brand/narius-logo.png" alt="NARIUS By Abhinash">
+            <small>New bill</small>
           </div>
-          <div class="pos-header-actions">
+          <div class="pos-workspace-meta">
             <button class="btn btn-outline btn-small" id="held-orders-btn" type="button">
-              Held orders <span class="count-badge" id="held-count">0</span>
+              Held <span class="count-badge" id="held-count">0</span>
             </button>
             <span class="pos-token-chip" id="token-chip" hidden>Token <strong id="token-label">—</strong></span>
             <span class="pos-bill-label">Bill <strong id="next-bill-label">Auto</strong></span>
-            <button class="btn btn-outline btn-small" id="new-bill-top" type="button">New Bill</button>
+            <div class="pos-workspace-actions">
+              <a class="btn btn-outline btn-small" href="dashboard.html" title="Back to dashboard" aria-label="Back to dashboard">Dashboard</a>
+              <button class="btn btn-icon theme-toggle" id="theme-toggle" aria-label="Toggle dark mode" aria-pressed="false"></button>
+              <button class="btn btn-outline btn-small" id="new-bill-top" type="button">New</button>
+            </div>
           </div>
-        </header>
+        </div>
 
         <div class="active-order-banner" id="active-order-banner" hidden>
           <span id="active-order-text">Resumed order</span>
@@ -76,6 +82,13 @@
               </div>
               <span class="pos-result-count" id="product-count">0 items</span>
             </div>
+            <section class="pinned-strip" id="pinned-strip" hidden aria-label="Pinned products">
+              <div class="pinned-head">
+                <h2><svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" stroke="none"><path d="M14 3l7 7-2 2-1.5-1.5L11 17v3l-2 2-1-4-4-1 2-2h3l6.5-6.5L14 5z"/></svg> Pinned</h2>
+                <span class="cart-hint">Frequently sold</span>
+              </div>
+              <div class="pinned-grid" id="pinned-grid"></div>
+            </section>
             <div class="category-filters" id="category-filters" role="tablist" aria-label="Product categories"></div>
             <div class="product-grid" id="product-grid">
               <p class="empty-state">Loading products…</p>
@@ -84,6 +97,16 @@
 
           <!-- Cart -->
           <aside class="pos-cart" id="pos-cart" aria-label="Current bill">
+            <div class="cart-sheet-head">
+              <div class="sheet-title">
+                <span>Current order</span>
+                <span class="cart-count" id="sheet-cart-count">0</span>
+              </div>
+              <div class="sheet-total" id="sheet-cart-total">₹0.00</div>
+              <button type="button" class="sheet-close" id="cart-sheet-close" aria-label="Close order panel">
+                <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+              </button>
+            </div>
             <div class="cart-scroll">
               <section class="cart-block">
                 <div class="cart-block-head">
@@ -167,15 +190,16 @@
                   <input type="text" id="bill-notes" placeholder="Optional message" maxlength="180">
                 </div>
               </section>
-            </div>
 
-            <div class="cart-summary">
-              <div class="discount-block">
+              <section class="cart-block discount-block">
                 <div class="cart-block-head">
                   <h2><span class="step-no">7</span> Discount</h2>
-                  <div class="discount-type-toggle" id="discount-type-toggle" role="group" aria-label="Discount type">
-                    <button type="button" class="active" data-discount-type="fixed">₹</button>
-                    <button type="button" data-discount-type="percent">%</button>
+                  <div class="discount-head-actions">
+                    <button type="button" class="link-btn" id="discount-toggle" aria-expanded="true">Hide</button>
+                    <div class="discount-type-toggle" id="discount-type-toggle" role="group" aria-label="Discount type">
+                      <button type="button" class="active" data-discount-type="fixed">₹</button>
+                      <button type="button" data-discount-type="percent">%</button>
+                    </div>
                   </div>
                 </div>
                 <div class="discount-input">
@@ -183,20 +207,28 @@
                   <input type="number" id="discount-input" min="0" step="0.01" value="0" inputmode="decimal" aria-label="Discount value">
                 </div>
                 <p class="field-hint" id="discount-hint">Fixed amount off the bill.</p>
-              </div>
+              </section>
+            </div>
 
-              <div class="amount-row"><span>Subtotal</span><span id="sum-subtotal">₹0.00</span></div>
-              <div class="amount-row"><span>Tax</span><span id="sum-tax">₹0.00</span></div>
-              <div class="amount-row discount-amount" id="discount-amount-row" hidden><span>Discount</span><span id="discount-amount">-₹0.00</span></div>
+            <div class="cart-summary">
+              <button class="summary-breakup-toggle" id="summary-breakup-toggle" type="button" aria-expanded="false" aria-controls="summary-breakup">
+                <span>Bill breakup</span>
+                <svg class="summary-chevron" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+              </button>
+              <div class="summary-breakup" id="summary-breakup" hidden>
+                <div class="amount-row"><span>Subtotal</span><span id="sum-subtotal">₹0.00</span></div>
+                <div class="amount-row"><span id="sum-tax-label">Tax</span><span id="sum-tax">₹0.00</span></div>
+                <div class="amount-row discount-amount" id="discount-amount-row" hidden><span>Discount</span><span id="discount-amount">-₹0.00</span></div>
+              </div>
               <div class="amount-row total"><span>Total</span><span id="sum-total">₹0.00</span></div>
 
               <div class="pos-action-grid">
-                <button class="btn btn-outline" id="send-kot-btn" type="button">
-                  <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8" rx="1"/></svg>
-                  Send KOT
+                <button class="btn btn-outline" id="send-kot-btn" type="button" title="Send kitchen order ticket" aria-label="Send kitchen order ticket">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8" rx="1"/></svg>
+                  <span>KOT</span>
                 </button>
-                <button class="btn btn-outline" id="hold-order-btn" type="button">Hold Order</button>
-                <button class="btn btn-outline" id="save-order-btn" type="button">Save Order — No Bill</button>
+                <button class="btn btn-outline" id="hold-order-btn" type="button" title="Hold this order">Hold</button>
+                <button class="btn btn-outline" id="save-order-btn" type="button" title="Save order without a bill">Save</button>
               </div>
 
               <button class="btn btn-primary btn-block btn-generate" id="generate-bill-btn" type="button">
@@ -247,7 +279,9 @@
   <script src="js/receipt.js"></script>
   <script src="js/pdf-generator.js"></script>
   <script src="js/print.js"></script>
+  <script src="js/sounds.js"></script>
   <script src="js/whatsapp.js"></script>
   <script src="js/billing.js"></script>
+  <script src="js/pwa.js"></script>
 </body>
 </html>

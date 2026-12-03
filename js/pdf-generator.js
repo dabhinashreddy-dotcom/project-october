@@ -170,7 +170,7 @@
     const W = paper.width;
     const margin = paper.margin;
     const contentWidth = W - margin * 2;
-    const logoBox = widthKey === 58 ? 13 : 16;
+    const logoBox = widthKey === 58 ? 17 : 22;
 
     const [logo, qr] = await Promise.all([
       normaliseImage(data.business.business_logo_url, 640),
@@ -250,8 +250,8 @@
 
       const business = data.business;
       const is58 = widthKey === 58;
-      const base = is58 ? 7.1 : 7.6;
-      const small = is58 ? 6.5 : 6.9;
+      const base = is58 ? 7.6 : 8.2;
+      const small = is58 ? 6.8 : 7.3;
       const businessName = String(business.business_name || '').trim();
       const contact = [business.business_phone, business.business_email]
         .map((v) => String(v || '').trim()).filter(Boolean).join('  |  ');
@@ -259,7 +259,7 @@
 
       // Logo: keep the real aspect ratio inside a bounding box.
       if (logo) {
-        const maxW = contentWidth * 0.55;
+        const maxW = contentWidth * 0.6;
         const maxH = logoBox;
         const ratio = logo.width / logo.height;
         let drawW = maxW;
@@ -273,12 +273,12 @@
             doc.addImage(logo.dataUrl, 'PNG', (W - drawW) / 2, y, drawW, drawH, undefined, 'FAST');
           } catch (_) {}
         }
-        y += drawH + 2;
+        y += drawH + 2.2;
       }
 
       if (businessName) {
         text(businessName, {
-          size: is58 ? 9.4 : 10.6, style: 'bold', align: 'center', gap: 0.4
+          size: is58 ? 10 : 11.4, style: 'bold', align: 'center', gap: 0.4
         });
       }
       if (business.business_address) {
@@ -298,11 +298,38 @@
       const dateText = new Date(data.created_at).toLocaleString('en-IN', {
         day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit'
       });
-      row('Bill No. ' + esc(data.bill_no), dateText, { size: base, style: 'bold', rightStyle: 'normal', gap: 0.4 });
-      if (data.token_no != null && data.token_no !== '') {
-        row('Token', String(data.token_no).padStart(3, '0'), { size: base, style: 'bold', gap: 0.4 });
-      }
 
+      // Token and bill number get the same boxed treatment as the thermal bill.
+      const tokenText = data.token_no != null && data.token_no !== ''
+        ? String(data.token_no).padStart(3, '0')
+        : '';
+      const boxH = is58 ? 11.4 : 12.6;
+      const tokenW = tokenText ? (is58 ? 20 : 24) : 0;
+      if (doc) {
+        doc.setDrawColor(0, 0, 0);
+        doc.setLineWidth(0.35);
+        doc.rect(margin, y, contentWidth, boxH);
+        if (tokenW) {
+          doc.line(margin + tokenW, y, margin + tokenW, y + boxH);
+          doc.setFont('helvetica', 'bold');
+          doc.setTextColor(40, 40, 40);
+          doc.setFontSize(5.8);
+          doc.text('TOKEN', margin + tokenW / 2, y + 3.4, { align: 'center' });
+          doc.setTextColor(0, 0, 0);
+          doc.setFontSize(is58 ? 12 : 14);
+          doc.text(tokenText, margin + tokenW / 2, y + boxH - 2.4, { align: 'center' });
+        }
+        const billRight = W - margin - 2.2;
+        doc.setTextColor(40, 40, 40);
+        doc.setFontSize(5.8);
+        doc.text('BILL NO.', billRight, y + 3.4, { align: 'right' });
+        doc.setTextColor(0, 0, 0);
+        doc.setFontSize(is58 ? 11 : 13);
+        doc.text('#' + String(data.bill_no == null ? '' : data.bill_no), billRight, y + boxH - 2.4, { align: 'right' });
+      }
+      y += boxH + 1.8;
+
+      row('Date', dateText, { size: base, gap: 0.4 });
       const typeLabel = orderTypeLabel(data.order_type);
       if (typeLabel) {
         row('Order', typeLabel + (data.table_no ? ' · Table ' + data.table_no : ''), { size: base, gap: 0.3 });
@@ -317,10 +344,10 @@
       // Items
       data.items.forEach((item) => {
         const name = esc(item.product_name) + (item.variant_name ? ' (' + esc(item.variant_name) + ')' : '');
-        text(name, { size: is58 ? 7.2 : 7.8, style: 'bold', gap: 0.1 });
+        text(name, { size: is58 ? 7.8 : 8.3, style: 'bold', gap: 0.1 });
         const qty = Number(item.quantity) || 0;
         const unit = Number(item.unit_price) || 0;
-        row(qty + ' x ' + money(unit), money(item.total), { size: is58 ? 7 : 7.4, gap: 0.15 });
+        row(qty + ' x ' + money(unit), money(item.total), { size: is58 ? 7.3 : 7.8, gap: 0.15 });
         (item.addons || []).forEach((addon) => {
           text('+ ' + esc(addon.option || addon.name) + '  ' + money(addon.price),
             { size: is58 ? 6.2 : 6.5, color: [95, 95, 95], gap: 0.1 });

@@ -2,9 +2,13 @@
 // NARIUS By Abhinash - Service worker
 // Network-first for pages and app code so deploys are picked up immediately;
 // cache only as an offline fallback.
+//
+// Privacy: the service worker never caches Supabase responses, bills, customer
+// records or any authenticated API traffic. Only the static app shell lives in
+// this cache, so a lost phone cannot expose financial data from Cache Storage.
 // ============================================================================
 
-const CACHE_NAME = 'narius-v8';
+const CACHE_NAME = 'narius-v10';
 const CORE = [
   './',
   './index.html',
@@ -16,9 +20,13 @@ const CORE = [
   './analytics.html',
   './products.html',
   './customers.html',
+  './customer-details.html',
   './inventory.html',
+  './expenses.html',
   './settings.html',
   './business-profile.html',
+  './invoice-customization.html',
+  './backup.html',
   './bill.html',
   './css/style.css',
   './js/supabase-client.js',
@@ -35,10 +43,21 @@ const CORE = [
   './js/kots.js',
   './js/whatsapp.js',
   './js/pages.js',
+  './js/export.js',
+  './js/sounds.js',
+  './js/pwa.js',
   './js/qrcode.min.js',
   './js/qr.js',
   './manifest.json',
-  './favicon.svg'
+  './favicon.svg',
+  './assets/icons/icon-192.png',
+  './assets/icons/icon-512.png',
+  './assets/icons/icon-maskable-512.png',
+  './assets/icons/apple-touch-icon.png',
+  './assets/sounds/kot-bell.wav',
+  './assets/sounds/bill-printer.wav',
+  './assets/brand/narius-logo.png',
+  './assets/brand/narius-logo-white.png'
 ];
 
 self.addEventListener('install', (event) => {
@@ -55,6 +74,12 @@ self.addEventListener('activate', (event) => {
       .then((keys) => Promise.all(keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key))))
       .then(() => self.clients.claim())
   );
+});
+
+// The PWA controller asks a waiting worker to take over after the cashier
+// accepts the update.
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') self.skipWaiting();
 });
 
 self.addEventListener('fetch', (event) => {
@@ -96,7 +121,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Cache-first for images/icons/fonts.
+  // Cache-first for images/icons/sounds/fonts.
   event.respondWith(
     caches.match(request).then((cached) => {
       if (cached) return cached;
@@ -110,3 +135,4 @@ self.addEventListener('fetch', (event) => {
     })
   );
 });
+

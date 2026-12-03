@@ -4,9 +4,12 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Kitchen (KOT) - NARIUS By Abhinash</title>
-  <meta name="theme-color" content="#F5D76E">
+  <meta name="theme-color" content="#E3B341">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="manifest" href="manifest.json">
+  <link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="NARIUS">
   <link rel="stylesheet" href="css/style.css">
   <script>try{var t=localStorage.getItem('narius_theme');if(!t){t=window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';}document.documentElement.setAttribute('data-theme',t);}catch(e){}</script>
 </head>
@@ -15,8 +18,7 @@
     <nav class="top-nav">
       <div class="nav-brand">
         <button class="hamburger" id="nav-toggle" aria-label="Open menu" aria-expanded="false"><span></span><span></span><span></span></button>
-        <div class="logo-icon">N</div>
-        <span>NARIUS</span>
+        <img class="nav-wordmark" src="assets/brand/narius-logo.png" alt="NARIUS By Abhinash">
       </div>
       <div class="nav-actions">
         <span class="status-pill" id="offline-status"><span class="status-dot"></span>Online</span>
@@ -27,7 +29,7 @@
 
     <div class="app-body">
       <aside class="sidebar">
-        <div class="sidebar-brand"><div class="logo-icon">N</div><span>NARIUS</span></div>
+        <div class="sidebar-brand"><img class="sidebar-wordmark" src="assets/brand/narius-logo-white.png" alt="NARIUS By Abhinash"></div>
         <ul class="sidebar-nav">
           <li><a href="dashboard.html"><span class="nav-icon" data-icon="dashboard"></span> Dashboard</a></li>
           <li><a href="billing.html"><span class="nav-icon" data-icon="billing"></span> New Billing</a></li>
@@ -79,5 +81,6 @@
   <script src="js/db.js"></script>
   <script src="js/print.js"></script>
   <script src="js/kots.js"></script>
+  <script src="js/pwa.js"></script>
 </body>
 </html>

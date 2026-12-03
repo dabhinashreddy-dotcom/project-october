@@ -2,6 +2,12 @@
 // NARIUS By Abhinash - shared receipt markup
 // One renderer feeds the public QR page and the admin print view, so the
 // on-screen bill and the physical bill can never drift apart.
+//
+// Layout rules learned from 58mm/80mm thermal printers:
+//  - the item name always owns a full-width line and may wrap;
+//  - the amount column never shrinks, so a right-aligned price cannot clip;
+//  - long words break instead of pushing the receipt wider than the paper;
+//  - the token and bill number are the two things a customer looks for first.
 // ============================================================================
 
 (function () {
@@ -57,7 +63,7 @@
     const business = Object.assign({}, bill.business || bill.business_snapshot || {}, opts.business || {});
     const items = bill.items || [];
     const width = Number(opts.width || business.receipt_width || 80) === 58 ? 58 : 80;
-    const token = bill.public_token || opts.token || '';
+    const token = formatToken(bill.token_no || opts.token || '');
     const showQr = business.show_qr !== false && (opts.showQr !== false);
     const orderType = orderTypeLabel(bill.order_type);
     const table = bill.table_no ? 'Table ' + bill.table_no : '';
@@ -77,16 +83,15 @@
       const addons = (item.addons || []).map((a) =>
         '<div class="receipt-addon">+ ' + esc(a.option || a.name) +
         (Number(a.quantity) > 1 ? ' ×' + Number(a.quantity) : '') + '</div>').join('');
-      const note = item.note ? '<div class="receipt-item-note">' + esc(item.note) + '</div>' : '';
+      const note = item.note ? '<div class="receipt-item-note">Note: ' + esc(item.note) + '</div>' : '';
       return '<div class="receipt-item">' +
-        '<div class="receipt-item-head">' +
-        '<span class="receipt-item-name">' + esc(item.product_name) +
-        (item.variant_name ? ' <em>(' + esc(item.variant_name) + ')</em>' : '') + '</span>' +
-        '<span class="receipt-item-amount">' + money(item.total) + '</span>' +
-        '</div>' +
+        '<div class="receipt-item-name">' + esc(item.product_name) +
+        (item.variant_name ? ' <em>(' + esc(item.variant_name) + ')</em>' : '') + '</div>' +
         '<div class="receipt-item-meta">' + qty + ' × ' + money(item.unit_price) +
-        (Number(item.tax_rate) > 0 ? ' · ' + Number(item.tax_rate) + '%' + esc(business.tax_name || 'GST') : '') +
-        '</div>' + addons + note + '</div>';
+        (Number(item.tax_rate) > 0 ? ' · ' + esc(business.tax_name || 'GST') + ' ' + Number(item.tax_rate) + '%' : '') +
+        '</div>' +
+        '<div class="receipt-item-amount">' + money(item.total) + '</div>' +
+        addons + note + '</div>';
     }).join('');
 
     const buckets = taxBuckets(items);
@@ -101,14 +106,12 @@
           (p.method === 'credit' ? ' (credit)' : '') + '</span><span>' + money(p.amount) + '</span></div>').join('')
       : '';
 
-    const metaRows = [
-      ['Bill No.', String(bill.bill_no != null ? bill.bill_no : bill.bill_number || '')]
-    ];
-    const tokenNo = formatToken(bill.token_no);
-    if (tokenNo) metaRows.push(['Token', tokenNo]);
-    metaRows.push(['Date', new Date(bill.created_at || bill.bill_date || Date.now()).toLocaleString('en-IN', {
+    const dateText = new Date(bill.created_at || bill.bill_date || Date.now()).toLocaleString('en-IN', {
       day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit'
-    })]);
+    });
+
+    const metaRows = [];
+    metaRows.push(['Date', dateText]);
     if (orderType) metaRows.push(['Order', orderType + (table ? ' · ' + table : '')]);
     if (bill.customer_name && bill.customer_name !== 'Walk-in') metaRows.push(['Customer', bill.customer_name]);
     if (bill.customer_phone) metaRows.push(['Phone', bill.customer_phone]);
@@ -124,6 +127,8 @@
       .map((v) => String(v || '').trim()).filter(Boolean).join(' | ');
     const hasIdentity = Boolean(logo || businessName || business.business_address || contact || business.gst_number);
 
+    const billNo = bill.bill_no != null ? bill.bill_no : bill.bill_number;
+
     return '<div class="receipt" data-width="' + width + '">' +
       (hasIdentity
         ? '<header class="receipt-head">' + logo +
@@ -135,8 +140,17 @@
           '<div class="receipt-rule"></div>'
         : '') +
       voidBanner +
+      '<div class="receipt-highlight">' +
+      (token
+        ? '<div class="receipt-token-block"><span class="receipt-token-label">Token</span>' +
+          '<strong class="receipt-token">' + esc(token) + '</strong></div>'
+        : '') +
+      '<div class="receipt-bill-block"><span class="receipt-bill-label">Bill No.</span>' +
+      '<strong class="receipt-bill-no">#' + esc(billNo != null ? billNo : '') + '</strong></div>' +
+      '</div>' +
       '<div class="receipt-meta">' + metaRows.map((row) =>
-        '<div class="receipt-meta-row"><span>' + esc(row[0]) + '</span><span>' + esc(row[1]) + '</span></div>').join('') +
+        '<div class="receipt-meta-row"><span class="receipt-meta-key">' + esc(row[0]) + '</span>' +
+        '<span class="receipt-meta-value">' + esc(row[1]) + '</span></div>').join('') +
       '</div>' +
       '<div class="receipt-rule"></div>' +
       '<div class="receipt-items">' + (itemRows || '<p class="receipt-empty">No items.</p>') + '</div>' +
@@ -157,7 +171,7 @@
       (bill.notes ? '<div class="receipt-note">Note: ' + esc(bill.notes) + '</div>' : '') +
       (bill.voided_at ? '<div class="receipt-note">Cancelled: ' + esc(bill.void_reason || 'No reason recorded') + '</div>' : '') +
       '<div class="receipt-rule"></div>' +
-      (showQr && token
+      (showQr && bill.public_token
         ? '<div class="receipt-qr"><img data-bill-qr alt="QR code to view this bill"><p>Scan to view Bill and Menu</p></div>'
         : '') +
       '<footer class="receipt-footer">Powered via NARIUS By Abhinash</footer>' +

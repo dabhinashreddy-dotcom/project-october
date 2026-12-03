@@ -108,15 +108,35 @@
     return (Number(line.unit_price) + Number(line.addons_total || 0)) * Number(line.qty);
   }
 
+  function effectiveTaxRate(line) {
+    const own = Number(line.tax_rate) || 0;
+    if (own > 0) return own;
+    const profile = state.profile || {};
+    return profile.apply_default_tax ? (Number(profile.default_tax_rate) || 0) : 0;
+  }
+
+  function lineTaxBreakdown(line) {
+    const amount = lineTotal(line);
+    const rate = effectiveTaxRate(line) / 100;
+    const inclusive = (state.profile && state.profile.tax_mode) === 'inclusive';
+    if (inclusive && rate > 0) {
+      const net = amount / (1 + rate);
+      return { net, tax: amount - net, gross: amount };
+    }
+    return { net: amount, tax: amount * rate, gross: amount + amount * rate };
+  }
+
   function grossTotals() {
-    let subtotal = 0;
+    let net = 0;
     let tax = 0;
+    let gross = 0;
     state.cart.forEach((line) => {
-      const amount = lineTotal(line);
-      subtotal += amount;
-      tax += amount * ((Number(line.tax_rate) || 0) / 100);
+      const row = lineTaxBreakdown(line);
+      net += row.net;
+      tax += row.tax;
+      gross += row.gross;
     });
-    return { subtotal, tax, gross: subtotal + tax };
+    return { net, tax, gross };
   }
 
   function computeTotals() {
@@ -129,11 +149,15 @@
       discount = Math.min(Math.max(Number(state.discountValue) || 0, 0), base.gross);
     }
     discount = Math.round(discount * 100) / 100;
+    // A discount reduces the taxable value proportionally, so the tax shown on
+    // the bill always matches the amount actually charged.
+    const ratio = base.gross > 0 ? Math.max(0, (base.gross - discount) / base.gross) : 0;
     return {
-      subtotal: base.subtotal,
-      tax: base.tax,
-      gross: base.gross,
+      subtotal: Math.round(base.net * ratio * 100) / 100,
+      tax: Math.round(base.tax * ratio * 100) / 100,
+      gross: Math.round(base.gross * 100) / 100,
       discount,
+      ratio,
       total: Math.max(0, Math.round((base.gross - discount) * 100) / 100)
     };
   }
@@ -168,6 +192,7 @@
   function renderCategoryFilters() {
     const wrap = $('category-filters');
     if (!wrap) return;
+    const keepScroll = wrap.dataset.ready ? wrap.scrollLeft : 0;
     const counts = {};
     state.catalog.products.forEach((p) => {
       counts[p.category_name] = (counts[p.category_name] || 0) + 1;
@@ -179,6 +204,8 @@
         '" data-filter="' + esc(name) + '">' + esc(name) + ' <span>' + counts[name] + '</span></button>');
     });
     wrap.innerHTML = chips.join('');
+    wrap.scrollLeft = keepScroll;
+    wrap.dataset.ready = '1';
   }
 
   function productPriceLabel(product) {
@@ -199,19 +226,62 @@
   function cardHtml(product) {
     const qty = productQuantity(product.id);
     const selected = qty > 0 ? ' selected' : '';
-    return '<button type="button" class="product-card' + selected + '" data-product="' + esc(product.id) + '" aria-label="Add ' + esc(product.name) + '">' +
+    const pinned = product.is_pinned ? ' pinned' : '';
+    return '<div class="product-card' + selected + '" data-product="' + esc(product.id) + '" role="button" tabindex="0" aria-label="Add ' + esc(product.name) + '">' +
       '<span class="product-body">' +
       '<span class="product-name">' + esc(product.name) + '</span>' +
       '<span class="product-price">' + productPriceLabel(product) + '</span>' +
       '</span>' +
       (qty > 0 ? '<span class="product-qty" aria-label="' + qty + ' in order">' + qty + '</span>' : '') +
+      '<span class="product-pin' + pinned + '" data-pin="' + esc(product.id) + '" role="button" tabindex="0" aria-label="' + (product.is_pinned ? 'Unpin ' : 'Pin ') + esc(product.name) + '" title="' + (product.is_pinned ? 'Unpin product' : 'Pin product') + '">' +
+      '<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" stroke="none"><path d="M14 3l7 7-2 2-1.5-1.5L11 17v3l-2 2-1-4-4-1 2-2h3l6.5-6.5L14 5z"/></svg>' +
+      '</span>' +
       '<span class="product-add" aria-hidden="true">' + window.nariusIcon('plus', 15) + '</span>' +
-      '</button>';
+      '</div>';
+  }
+
+  function renderPinned() {
+    const strip = $('pinned-strip');
+    const grid = $('pinned-grid');
+    if (!strip || !grid) return;
+    const pinned = state.catalog.products.filter((p) => p.is_pinned);
+    strip.hidden = !pinned.length;
+    if (!pinned.length) {
+      grid.innerHTML = '';
+      return;
+    }
+    grid.innerHTML = pinned.map((product) => {
+      const qty = productQuantity(product.id);
+      return '<button type="button" class="pinned-item" data-pinned-product="' + esc(product.id) + '" aria-label="Add pinned ' + esc(product.name) + '">' +
+        '<span>' + esc(product.name) + '</span>' +
+        '<strong>' + productPriceLabel(product) + '</strong>' +
+        (qty > 0 ? '<span class="pinned-qty">' + qty + '</span>' : '') +
+        '</button>';
+    }).join('');
+  }
+
+  async function togglePin(productId) {
+    const product = state.catalog.products.find((p) => String(p.id) === String(productId));
+    if (!product) return;
+    const next = !product.is_pinned;
+    product.is_pinned = next;
+    renderPinned();
+    renderProducts();
+    try {
+      await window.db.updateProduct(product.id, { is_pinned: next });
+      toast(next ? 'Pinned ' + product.name + '.' : 'Unpinned ' + product.name + '.', 'success');
+    } catch (err) {
+      product.is_pinned = !next;
+      renderPinned();
+      renderProducts();
+      toast('Could not update pin: ' + err.message, 'error');
+    }
   }
 
   function renderProducts() {
     const grid = $('product-grid');
     if (!grid) return;
+    renderPinned();
     const term = state.search.trim().toLowerCase();
     let list = state.catalog.products;
     if (state.filter !== 'all') list = list.filter((p) => p.category_name === state.filter);
@@ -292,6 +362,8 @@
     const count = state.cart.reduce((sum, line) => sum + Number(line.qty), 0);
     $('cart-count').textContent = String(count);
     $('mobile-cart-count').textContent = String(count);
+    const sheetCount = $('sheet-cart-count');
+    if (sheetCount) sheetCount.textContent = String(count);
 
     if (!state.cart.length) {
       wrap.innerHTML = '<p class="empty-state">Tap a product to add it.</p>';
@@ -308,6 +380,13 @@
     $('sum-tax').textContent = money(totals.tax);
     $('sum-total').textContent = money(totals.total);
     $('mobile-cart-total').textContent = money(totals.total);
+    const sheetTotal = $('sheet-cart-total');
+    if (sheetTotal) sheetTotal.textContent = money(totals.total);
+    const taxLabel = $('sum-tax-label');
+    if (taxLabel) {
+      const inclusive = (state.profile && state.profile.tax_mode) === 'inclusive';
+      taxLabel.textContent = inclusive ? 'Tax (included)' : 'Tax';
+    }
     const discountRow = $('discount-amount-row');
     if (discountRow) discountRow.hidden = totals.discount <= 0;
     const discountAmount = $('discount-amount');
@@ -1016,6 +1095,8 @@
         const printed = window.NariusPrint.printKot(kot, state.profile, { width: 80 });
         if (printed) window.db.markKotPrinted(kot.id).catch(() => {});
       }
+      // Success-only sound: the KOT is already stored at this point.
+      if (window.NariusSounds) window.NariusSounds.playKotBell();
       if (!opts.quiet) toast('KOT #' + kot.kot_no + ' sent · Token ' + formatToken(kot.token_no), 'success');
       return kot;
     } catch (err) {
@@ -1048,6 +1129,8 @@
 
     const items = state.cart.map((line) => {
       const lineAmount = lineTotal(line);
+      const rate = effectiveTaxRate(line);
+      const taxShare = lineTaxBreakdown(line).tax * totals.ratio;
       return {
         product_id: line.product_id,
         product_name: line.name,
@@ -1057,8 +1140,8 @@
         unit_price: Number(line.unit_price),
         discount_amount: 0,
         discount_type: 'fixed',
-        tax_rate: Number(line.tax_rate) || 0,
-        tax_amount: lineAmount * ((Number(line.tax_rate) || 0) / 100),
+        tax_rate: rate,
+        tax_amount: Math.round(taxShare * 100) / 100,
         addons_total: Number(line.addons_total) || 0,
         total: lineAmount,
         addons: (line.addons || []).map((a) => ({
@@ -1102,6 +1185,9 @@
         business_logo_url: profile.business_logo_url || null,
         currency: profile.currency || 'INR',
         tax_name: profile.tax_name || 'GST',
+        tax_mode: profile.tax_mode || 'exclusive',
+        default_tax_rate: Number(profile.default_tax_rate) || 0,
+        apply_default_tax: profile.apply_default_tax === true,
         bill_footer: 'Powered via NARIUS By Abhinash',
         receipt_width: Number(profile.receipt_width) || 80,
         show_qr: profile.show_qr !== false
@@ -1181,6 +1267,9 @@
       showSuccess(bill);
       refreshNextBill();
       refreshHeldCount();
+
+      // Success-only printer sound; never played on a failed save.
+      if (window.NariusSounds) window.NariusSounds.playBillPrinter();
 
       // Auto-print the customer receipt once the bill is safely stored.
       try {
@@ -1426,10 +1515,64 @@
     });
 
     $('product-grid')?.addEventListener('click', (event) => {
+      const pin = event.target.closest('[data-pin]');
+      if (pin) {
+        event.stopPropagation();
+        togglePin(pin.dataset.pin);
+        return;
+      }
       const card = event.target.closest('[data-product]');
       if (!card) return;
       const product = state.catalog.products.find((p) => String(p.id) === card.dataset.product);
       if (product) addProduct(product);
+    });
+
+    $('product-grid')?.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      const pin = event.target.closest('[data-pin]');
+      if (pin) {
+        event.preventDefault();
+        togglePin(pin.dataset.pin);
+        return;
+      }
+      const card = event.target.closest('[data-product]');
+      if (!card) return;
+      event.preventDefault();
+      const product = state.catalog.products.find((p) => String(p.id) === card.dataset.product);
+      if (product) addProduct(product);
+    });
+
+    $('pinned-grid')?.addEventListener('click', (event) => {
+      const button = event.target.closest('[data-pinned-product]');
+      if (!button) return;
+      const product = state.catalog.products.find((p) => String(p.id) === button.dataset.pinnedProduct);
+      if (product) addProduct(product);
+    });
+
+    $('cart-sheet-close')?.addEventListener('click', closeMobileCart);
+
+    // Keep the bill totals compact on every screen. The breakup starts
+    // collapsed so the order details above keep their height; tapping the
+    // header reveals subtotal, tax and discount on demand.
+    const breakup = $('summary-breakup');
+    const breakupToggle = $('summary-breakup-toggle');
+    if (breakup && breakupToggle) {
+      const setBreakup = (open) => {
+        breakup.hidden = !open;
+        breakupToggle.setAttribute('aria-expanded', String(open));
+        breakupToggle.classList.toggle('is-open', open);
+      };
+      setBreakup(false);
+      breakupToggle.addEventListener('click', () => setBreakup(breakup.hidden));
+    }
+
+    $('discount-toggle')?.addEventListener('click', () => {
+      const block = document.querySelector('.discount-block');
+      const button = $('discount-toggle');
+      if (!block || !button) return;
+      const collapsed = block.classList.toggle('collapsed');
+      button.textContent = collapsed ? 'Edit' : 'Hide';
+      button.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
     });
 
     $('order-type-toggle')?.addEventListener('click', (event) => {

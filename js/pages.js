@@ -697,6 +697,7 @@
             '<td>' + (count ? '<span class="badge">' + count + ' group' + (count === 1 ? '' : 's') + '</span>' : '-') + '</td>' +
             '<td>' + (p.is_active === false ? '<span class="badge badge-danger">inactive</span>' : '<span class="badge badge-success">active</span>') + '</td>' +
             '<td class="text-right">' +
+            '<button class="btn btn-outline btn-small" data-pin-product="' + esc(p.id) + '">' + (p.is_pinned ? 'Unpin' : 'Pin') + '</button> ' +
             '<button class="btn btn-outline btn-small" data-edit="' + esc(p.id) + '">Edit</button> ' +
             (p.is_active === false
               ? '<button class="btn btn-outline btn-small" data-restore="' + esc(p.id) + '">Restore</button>'
@@ -748,6 +749,23 @@
           $('product-submit').textContent = 'Update Product';
           $('product-cancel').hidden = false;
           form.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        });
+      });
+
+      container.querySelectorAll('[data-pin-product]').forEach((button) => {
+        button.addEventListener('click', async () => {
+          const product = byId(button.dataset.pinProduct);
+          if (!product) return;
+          const next = !product.is_pinned;
+          button.disabled = true;
+          try {
+            await window.db.updateProduct(product.id, { is_pinned: next });
+            toast(next ? 'Product pinned to billing.' : 'Product unpinned.', 'success');
+            load();
+          } catch (error) {
+            button.disabled = false;
+            toast('Could not update pin: ' + error.message, 'error');
+          }
         });
       });
 
@@ -1324,6 +1342,104 @@
           '<td>' + esc(bill.void_reason || 'No reason recorded') + '</td></tr>'));
     }
 
+    function renderPeakHours(d) {
+      const wrap = $('peak-hours-container');
+      if (!wrap) return;
+      const extras = state.extras || {};
+      const hours = Array.isArray(extras.peak_hours) && extras.peak_hours.length
+        ? extras.peak_hours
+        : null;
+      const slots = [];
+      const hourTotals = {};
+      if (hours) {
+        hours.forEach((row) => {
+          const hour = Number(row.hour) || 0;
+          if (!hourTotals[hour]) hourTotals[hour] = { orders: 0, sales: 0 };
+          hourTotals[hour].orders += Number(row.orders) || 0;
+          hourTotals[hour].sales += Number(row.sales) || 0;
+        });
+      } else {
+        d.bills.forEach((bill) => {
+          const hour = new Date(bill.created_at).getHours();
+          if (!hourTotals[hour]) hourTotals[hour] = { orders: 0, sales: 0 };
+          hourTotals[hour].orders += 1;
+          hourTotals[hour].sales += Number(bill.total_amount) || 0;
+        });
+      }
+      for (let h = 0; h < 24; h += 2) {
+        const a = hourTotals[h] || { orders: 0, sales: 0 };
+        const b = hourTotals[h + 1] || { orders: 0, sales: 0 };
+        slots.push({ hour: h, orders: a.orders + b.orders, sales: a.sales + b.sales });
+      }
+      if (!slots.some((slot) => slot.orders)) {
+        wrap.innerHTML = empty('No completed bills in this period.');
+        return;
+      }
+      const max = Math.max.apply(null, slots.map((slot) => slot.orders).concat([1]));
+      const label = (h) => {
+        const text = (value) => {
+          const v = value % 24;
+          const suffix = v >= 12 ? 'PM' : 'AM';
+          return (v % 12 || 12) + suffix;
+        };
+        return text(h) + '–' + text(h + 2);
+      };
+      const best = slots.slice().sort((a, b) => b.orders - a.orders)[0];
+      wrap.innerHTML = '<div class="peak-chart">' + slots.map((slot) => {
+        const height = slot.orders ? Math.max(6, Math.round((slot.orders / max) * 130)) : 2;
+        return '<div class="peak-col" title="' + esc(label(slot.hour) + ': ' + slot.orders + ' bill(s), ' + money(slot.sales)) + '">' +
+          '<strong>' + (slot.orders || '') + '</strong>' +
+          '<div class="peak-bar" style="height:' + height + 'px"></div>' +
+          '<span>' + esc(label(slot.hour).replace('AM', '').replace('PM', '')) + '</span></div>';
+      }).join('') + '</div>' +
+        '<p class="text-muted mt-2">Busiest: <strong>' + esc(label(best.hour)) +
+        '</strong> with ' + best.orders + ' bill(s).</p>';
+    }
+
+    function renderAov(d) {
+      const wrap = $('aov-container');
+      if (!wrap) return;
+      const extras = state.extras || {};
+      const orders = Number(extras.orders != null ? extras.orders : d.billCount) || 0;
+      const sales = Number(extras.net_sales != null ? extras.net_sales : d.sales) || 0;
+      const aov = orders ? sales / orders : 0;
+      wrap.innerHTML = '<div class="split-summary">' +
+        '<div class="split-row"><span>Net finalized sales</span><strong>' + money(sales) + '</strong></div>' +
+        '<div class="split-row"><span>Eligible finalized orders</span><strong>' + orders + '</strong></div>' +
+        '<div class="split-total"><span>Average order value</span><span>' + money(aov) + '</span></div>' +
+        '</div><p class="text-muted mt-2">Cancelled bills and unbilled orders are excluded. Split payments count once per order.</p>';
+    }
+
+    function renderLeastProducts(d) {
+      const wrap = $('least-products-container');
+      if (!wrap) return;
+      const extras = state.extras || {};
+      let rows = Array.isArray(extras.least_products) ? extras.least_products : null;
+      if (!rows) {
+        const map = {};
+        (d.items || []).forEach((item) => {
+          const key = item.product_id || item.product_name || 'unknown';
+          if (!map[key]) map[key] = { name: item.product_name || 'Item', qty: 0, revenue: 0 };
+          map[key].qty += Number(item.quantity) || 0;
+          map[key].revenue += Number(item.total) || 0;
+        });
+        (d.products || []).forEach((product) => {
+          if (!map[product.id]) map[product.id] = { name: product.name, qty: 0, revenue: 0 };
+        });
+        rows = Object.values(map).sort((a, b) => a.qty - b.qty || a.revenue - b.revenue);
+      }
+      if (!rows.length) {
+        wrap.innerHTML = empty('No product sales in this period.');
+        return;
+      }
+      wrap.innerHTML = '<table class="least-table"><thead><tr><th>Product</th><th>Qty sold</th><th>Sales</th></tr></thead><tbody>' +
+        rows.slice(0, 12).map((row) => '<tr' + (Number(row.qty) === 0 ? ' class="zero"' : '') + '>' +
+          '<td>' + esc(row.name) + '</td>' +
+          '<td>' + (Number(row.qty) || 0) + (Number(row.qty) === 0 ? ' <span class="badge">no sales</span>' : '') + '</td>' +
+          '<td>' + money(row.revenue) + '</td></tr>').join('') +
+        '</tbody></table>';
+    }
+
     async function load() {
       if (state.loading) return;
       const range = presetRange(state.preset);
@@ -1333,7 +1449,8 @@
       const label = $('analytics-range-label');
       if (label) label.textContent = rangeLabel(range);
       ['analytics-stats', 'sales-trend-container', 'payment-container', 'order-type-container',
-        'top-products-container', 'category-container', 'orders-summary-container', 'voids-container']
+        'top-products-container', 'category-container', 'orders-summary-container', 'voids-container',
+        'peak-hours-container', 'aov-container', 'least-products-container']
         .forEach((id) => {
           const el = $(id);
           if (el) el.innerHTML = empty('Loading…');
@@ -1353,6 +1470,18 @@
           window.db.getProducts(true).catch(() => []),
           window.db.getCategories().catch(() => [])
         ]);
+
+        // Server-side aggregates: peak hours, least sellers and AOV without
+        // downloading every item row into the browser. Supabase builders are
+        // thenables, not Promises, so they must be awaited inside try/catch.
+        let extrasResult = { data: null };
+        try {
+          extrasResult = await client().rpc('analytics_extras', {
+            p_start: range.start.toISOString(),
+            p_end: range.end.toISOString()
+          });
+        } catch (_) {}
+        state.extras = extrasResult && extrasResult.data ? extrasResult.data : null;
 
         const categoryById = {};
         categories.forEach((category) => { categoryById[category.id] = category.name; });
@@ -1411,6 +1540,8 @@
           discount: round2(discount),
           average: active.length ? round2(sales / active.length) : 0,
           itemCount,
+          items,
+          products,
           refund: round2(voided.reduce((sum, bill) => sum + (Number(bill.refund_amount) || 0), 0)),
           voidCount: voided.length,
           voided,
@@ -1442,6 +1573,9 @@
         renderProducts(state.data);
         renderOrders(state.data);
         renderVoids(state.data);
+        renderPeakHours(state.data);
+        renderAov(state.data);
+        renderLeastProducts(state.data);
       } catch (error) {
         formError('analytics-error', 'Could not load analytics: ' + (error.message || 'unknown error'));
       } finally {
@@ -1479,6 +1613,43 @@
       link.click();
       link.remove();
       setTimeout(() => URL.revokeObjectURL(link.href), 4000);
+    }
+
+    function exportXlsx() {
+      if (!state.data) return;
+      const range = state.range;
+      const base = 'narius-sales-' + isoDate(range.start) + '-to-' + isoDate(new Date(range.end - 1));
+      const salesRows = [['Bill No', 'Date', 'Customer', 'Phone', 'Order type', 'Table', 'Subtotal', 'Tax', 'Discount', 'Total', 'Payment', 'Status', 'Void reason']];
+      state.bills.forEach((bill) => {
+        salesRows.push([
+          bill.bill_no, dateTime(bill.created_at), bill.customer_name || 'Walk-in', bill.customer_phone || '',
+          orderTypeText(bill.order_type), bill.table_no || '', Number(bill.subtotal) || 0,
+          Number(bill.tax_amount) || 0, Number(bill.discount_amount) || 0, Number(bill.total_amount) || 0,
+          paymentLabel(bill.payment_method), bill.voided_at ? 'Cancelled' : 'Active', bill.void_reason || ''
+        ]);
+      });
+      const paymentRows = [['Method', 'Amount', 'Payments']];
+      state.data.payments.forEach((row) => paymentRows.push([paymentLabel(row.method), Number(row.amount) || 0, row.count || 0]));
+      const productRows = [['Product', 'Quantity sold', 'Sales']];
+      state.data.products.forEach((row) => productRows.push([row.name, Number(row.qty) || 0, Number(row.revenue) || 0]));
+      const leastRows = [['Product', 'Quantity sold', 'Sales', 'Zero sales']];
+      ((state.extras && state.extras.least_products) || []).forEach((row) =>
+        leastRows.push([row.name, Number(row.qty) || 0, Number(row.revenue) || 0, Number(row.qty) === 0 ? 'Yes' : 'No']));
+      const peakRows = [['Hour', 'Bills', 'Sales']];
+      ((state.extras && state.extras.peak_hours) || []).forEach((row) =>
+        peakRows.push([String(row.hour).padStart(2, '0') + ':00', Number(row.orders) || 0, Number(row.sales) || 0]));
+      try {
+        const kind = window.NariusExport.downloadXlsx(base, [
+          { name: 'Sales', rows: salesRows, widths: [9, 20, 22, 14, 12, 8, 11, 10, 11, 12, 12, 11, 24] },
+          { name: 'Payments', rows: paymentRows, widths: [14, 12, 10] },
+          { name: 'Products', rows: productRows, widths: [30, 14, 12] },
+          { name: 'Peak hours', rows: peakRows, widths: [10, 9, 12] },
+          { name: 'Least sellers', rows: leastRows, widths: [30, 14, 12, 10] }
+        ]);
+        toast(kind === 'csv' ? 'Excel library unavailable - CSV downloaded instead.' : 'Excel workbook downloaded.', 'success');
+      } catch (error) {
+        toast('Export failed: ' + error.message, 'error');
+      }
     }
 
     document.querySelectorAll('#preset-row [data-preset]').forEach((button) => {
@@ -1519,6 +1690,7 @@
     });
 
     $('analytics-export')?.addEventListener('click', exportCsv);
+    $('analytics-export-xlsx')?.addEventListener('click', exportXlsx);
 
     populateMonths();
     if ($('analytics-start')) $('analytics-start').value = isoDate(startOfMonth(today));
@@ -1530,7 +1702,7 @@
   // ----------------------------------------------------------------- backup
 
   async function collectBackup() {
-    const [bills, customers, products, expenses, payments, profile, categories, variants, addons, orders, kots, audits] = await Promise.all([
+    const [bills, customers, products, expenses, payments, profile, categories, variants, addons, addonOptions, productAddons, orders, kots, audits, billSequences, orderSequences, kotSequences, tokenSequences] = await Promise.all([
       window.db.getBills(),
       window.db.getCustomers(),
       window.db.getProducts(true),
@@ -1540,15 +1712,28 @@
       window.db.getCategories().catch(() => []),
       fetchAll('product_variants').catch(() => []),
       window.db.getAddons().catch(() => []),
+      fetchAll('addon_options').catch(() => []),
+      fetchAll('product_addons').catch(() => []),
       fetchAll('orders').catch(() => []),
       fetchAll('kots').catch(() => []),
-      fetchAll('bill_audits').catch(() => [])
+      fetchAll('bill_audits').catch(() => []),
+      fetchAll('bill_sequences').catch(() => []),
+      fetchAll('order_sequences').catch(() => []),
+      fetchAll('kot_sequences').catch(() => []),
+      fetchAll('token_sequences').catch(() => [])
     ]);
-    const items = await fetchAll('bill_items');
+    const [items, itemAddons] = await Promise.all([
+      fetchAll('bill_items'),
+      fetchAll('bill_item_addons').catch(() => [])
+    ]);
     return {
+      schema_version: 2,
       exported_at: new Date().toISOString(),
-      profile, bills, items, payments, customers, products, categories, variants, addons, expenses,
-      orders, kots, audits
+      profile, bills, items, item_addons: itemAddons, payments, customers, products, categories,
+      variants, addons, addon_options: addonOptions, product_addons: productAddons, expenses,
+      orders, kots, audits, sequences: {
+        bill: billSequences, order: orderSequences, kot: kotSequences, token: tokenSequences
+      }
     };
   }
 
@@ -1566,24 +1751,27 @@
 
   async function backupPage() {
     const counts = $('backup-counts');
+    const AUTO_KEY = 'narius_auto_backup';
 
-    const gather = async () => {
-      const data = await collectBackup();
-      return { ...data, bills: data.bills, items: data.items };
-    };
+    const gather = async () => collectBackup();
+
+    function renderCounts(data) {
+      if (!counts) return;
+      counts.innerHTML =
+        '<div class="split-summary">' +
+        '<div class="split-row"><span>Bills</span><strong>' + data.bills.length + '</strong></div>' +
+        '<div class="split-row"><span>Bill items</span><strong>' + data.items.length + '</strong></div>' +
+        '<div class="split-row"><span>Customers</span><strong>' + data.customers.length + '</strong></div>' +
+        '<div class="split-row"><span>Products</span><strong>' + data.products.length + '</strong></div>' +
+        '<div class="split-row"><span>Payments</span><strong>' + data.payments.length + '</strong></div>' +
+        '<div class="split-row"><span>Expenses</span><strong>' + data.expenses.length + '</strong></div>' +
+        '<div class="split-row"><span>Orders / KOT</span><strong>' + data.orders.length + ' / ' + data.kots.length + '</strong></div>' +
+        '</div>';
+    }
 
     try {
       const data = await gather();
-      if (counts) {
-        counts.innerHTML =
-          '<p><strong>Bills:</strong> ' + data.bills.length + '</p>' +
-          '<p><strong>Bill items:</strong> ' + data.items.length + '</p>' +
-          '<p><strong>Customers:</strong> ' + data.customers.length + '</p>' +
-          '<p><strong>Products:</strong> ' + data.products.length + '</p>' +
-          '<p><strong>Categories:</strong> ' + data.categories.length + '</p>' +
-          '<p><strong>Payments:</strong> ' + data.payments.length + '</p>' +
-          '<p><strong>Expenses:</strong> ' + data.expenses.length + '</p>';
-      }
+      renderCounts(data);
     } catch (error) {
       if (counts) counts.innerHTML = empty('Could not read data: ' + error.message);
     }
@@ -1595,6 +1783,220 @@
         toast('Backup downloaded.', 'success');
       } catch (error) {
         toast('Export failed: ' + error.message, 'error');
+      }
+    });
+
+    $('export-xlsx-all')?.addEventListener('click', async () => {
+      try {
+        const data = await gather();
+        const sales = [['Bill No', 'Date', 'Customer', 'Phone', 'Order type', 'Table', 'Subtotal', 'Tax', 'Discount', 'Total', 'Payment', 'Status']];
+        data.bills.forEach((bill) => sales.push([
+          bill.bill_no, dateTime(bill.created_at), bill.customer_name || 'Walk-in', bill.customer_phone || '',
+          orderTypeText(bill.order_type), bill.table_no || '', Number(bill.subtotal) || 0,
+          Number(bill.tax_amount) || 0, Number(bill.discount_amount) || 0, Number(bill.total_amount) || 0,
+          paymentLabel(bill.payment_method), bill.voided_at ? 'Cancelled' : 'Active'
+        ]));
+        const customers = [['Name', 'Phone', 'Email', 'Address', 'GSTIN', 'Total purchases', 'Outstanding']];
+        data.customers.forEach((row) => customers.push([
+          row.name || '', row.phone || '', row.email || '', row.address || '', row.gst_number || '',
+          Number(row.total_purchases) || 0, Number(row.outstanding_balance) || 0
+        ]));
+        const products = [['Product', 'Category', 'Price', 'GST %', 'Stock', 'Active']];
+        data.products.forEach((row) => products.push([
+          row.name || '', row.category || '', Number(row.selling_price) || 0,
+          Number(row.gst_rate) || 0, Number(row.stock_quantity) || 0, row.is_active === false ? 'No' : 'Yes'
+        ]));
+        const expenses = [['Date', 'Category', 'Description', 'Amount']];
+        data.expenses.forEach((row) => expenses.push([
+          row.expense_date || row.created_at || '', row.category || '', row.description || '', Number(row.amount) || 0
+        ]));
+        const payments = [['Bill No', 'Method', 'Amount', 'Paid at']];
+        const billById = {};
+        data.bills.forEach((bill) => { billById[bill.id] = bill; });
+        data.payments.forEach((row) => payments.push([
+          (billById[row.bill_id] && billById[row.bill_id].bill_no) || '', paymentLabel(row.method),
+          Number(row.amount) || 0, row.paid_at || row.created_at || ''
+        ]));
+        window.NariusExport.downloadXlsx('narius-export-' + window.NariusExport.stamp(), [
+          { name: 'Sales', rows: sales, widths: [9, 20, 22, 14, 12, 8, 11, 10, 11, 12, 12, 11] },
+          { name: 'Customers', rows: customers, widths: [24, 14, 24, 30, 16, 14, 12] },
+          { name: 'Products', rows: products, widths: [30, 18, 12, 9, 10, 8] },
+          { name: 'Expenses', rows: expenses, widths: [12, 18, 34, 12] },
+          { name: 'Payments', rows: payments, widths: [9, 14, 12, 20] }
+        ]);
+        toast('Excel workbook downloaded.', 'success');
+      } catch (error) {
+        toast('Excel export failed: ' + error.message, 'error');
+      }
+    });
+
+    // ------------------------------------------------- automatic backup
+    const readAuto = () => {
+      try {
+        const parsed = JSON.parse(localStorage.getItem(AUTO_KEY) || '{}');
+        return { enabled: parsed.enabled === true, last: Number(parsed.last) || 0 };
+      } catch (_) {
+        return { enabled: false, last: 0 };
+      }
+    };
+    const writeAuto = (value) => {
+      try { localStorage.setItem(AUTO_KEY, JSON.stringify(value)); } catch (_) {}
+    };
+    const auto = readAuto();
+    const autoInput = $('auto-backup-input');
+    const autoNote = $('auto-backup-note');
+    if (autoInput) autoInput.checked = auto.enabled;
+    const noteText = () => {
+      if (!autoNote) return;
+      autoNote.textContent = auto.enabled
+        ? (auto.last ? 'Last automatic backup ' + dateTime(auto.last) : 'Enabled · runs when this page opens')
+        : 'Off';
+    };
+    noteText();
+    autoInput?.addEventListener('change', () => {
+      auto.enabled = autoInput.checked;
+      writeAuto(auto);
+      noteText();
+      toast(auto.enabled ? 'Automatic daily backup enabled.' : 'Automatic backup disabled.', 'success');
+    });
+    if (auto.enabled && Date.now() - auto.last > 24 * 60 * 60 * 1000) {
+      setTimeout(async () => {
+        try {
+          const data = await gather();
+          downloadJson(data, 'narius-auto-backup-' + new Date().toISOString().slice(0, 10) + '.json');
+          auto.last = Date.now();
+          writeAuto(auto);
+          noteText();
+          toast('Automatic daily backup downloaded.', 'success');
+        } catch (error) {
+          toast('Automatic backup failed: ' + error.message, 'error');
+        }
+      }, 900);
+    }
+
+    // -------------------------------------------------------- restore
+    let pendingRestore = null;
+    const fileInput = $('restore-file');
+    const summary = $('restore-summary');
+    const restoreBtn = $('restore-btn');
+
+    const validateBackup = (data) => {
+      if (!data || typeof data !== 'object') throw new Error('This file is not a NARIUS backup.');
+      const required = ['bills', 'items', 'customers', 'products'];
+      required.forEach((key) => {
+        if (!Array.isArray(data[key])) throw new Error('The backup is missing the "' + key + '" records.');
+      });
+      if (!data.exported_at && !data.schema_version) {
+        throw new Error('The backup has no export date. Choose a file created by NARIUS.');
+      }
+      return data;
+    };
+
+    const restoreTable = async (table, rows, conflict) => {
+      if (!Array.isArray(rows) || !rows.length) return 0;
+      let written = 0;
+      for (let i = 0; i < rows.length; i += 200) {
+        const chunk = rows.slice(i, i + 200);
+        const query = client().from(table).upsert(chunk, conflict ? { onConflict: conflict } : undefined);
+        const { error } = await query;
+        if (error) throw new Error(table + ': ' + error.message);
+        written += chunk.length;
+      }
+      return written;
+    };
+
+    const restoreBackup = async (data) => {
+      // Protect current data first.
+      const safety = await gather();
+      downloadJson(safety, 'narius-pre-restore-' + new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-') + '.json');
+
+      const results = {};
+      const sequences = data.sequences || {};
+      const order = [
+        ['categories', data.categories, 'id'],
+        ['products', data.products, 'id'],
+        ['product_variants', data.variants, 'id'],
+        ['addons', data.addons, 'id'],
+        ['addon_options', data.addon_options, 'id'],
+        ['product_addons', data.product_addons, 'id'],
+        ['customers', data.customers, 'id'],
+        ['orders', data.orders, 'id'],
+        ['kots', data.kots, 'id'],
+        ['bills', data.bills, 'id'],
+        ['bill_items', data.items, 'id'],
+        ['bill_item_addons', data.item_addons || data.bill_item_addons, 'id'],
+        ['payments', data.payments, 'id'],
+        ['expenses', data.expenses, 'id'],
+        ['bill_audits', data.audits, 'id'],
+        ['bill_sequences', sequences.bill, 'user_id'],
+        ['order_sequences', sequences.order, 'user_id'],
+        ['kot_sequences', sequences.kot, 'user_id'],
+        ['token_sequences', sequences.token, 'user_id,business_date']
+      ];
+      if (data.profile) order.unshift(['business_profiles', [data.profile], 'id']);
+
+      const errors = [];
+      for (const [table, rows, conflict] of order) {
+        try {
+          results[table] = await restoreTable(table, rows, conflict);
+        } catch (error) {
+          errors.push(error.message);
+        }
+      }
+
+      // Re-align numbering after a merge so new bills cannot collide.
+      try { await client().rpc('sync_business_sequences'); } catch (_) {}
+
+      return { results, errors };
+    };
+
+    fileInput?.addEventListener('change', async () => {
+      pendingRestore = null;
+      formError('restore-error', '');
+      if (restoreBtn) restoreBtn.disabled = true;
+      if (summary) summary.textContent = '';
+      const file = fileInput.files && fileInput.files[0];
+      if (!file) return;
+      try {
+        const text = await file.text();
+        const data = validateBackup(JSON.parse(text));
+        pendingRestore = data;
+        if (summary) {
+          summary.textContent = 'Valid backup · ' + data.bills.length + ' bills · ' + data.items.length +
+            ' items · ' + data.customers.length + ' customers · ' + data.products.length + ' products' +
+            (data.exported_at ? ' · exported ' + dateTime(data.exported_at) : '');
+        }
+        if (restoreBtn) restoreBtn.disabled = false;
+      } catch (error) {
+        formError('restore-error', error.message);
+      }
+    });
+
+    restoreBtn?.addEventListener('click', async () => {
+      if (!pendingRestore) return;
+      const phrase = window.prompt('This merges the backup into the current database and downloads a safety copy first.\n\nType RESTORE to continue:');
+      if (phrase !== 'RESTORE') return toast('Restore cancelled.', 'info');
+      restoreBtn.disabled = true;
+      restoreBtn.textContent = 'Restoring…';
+      try {
+        const { results, errors } = await restoreBackup(pendingRestore);
+        const written = Object.keys(results).map((key) => results[key] + ' ' + key).join(', ');
+        if (errors.length) {
+          formError('restore-error', 'Restore finished with issues: ' + errors.join(' · '));
+          toast('Restore finished with ' + errors.length + ' issue(s). Check the message.', 'error');
+        } else {
+          toast('Restore complete: ' + written, 'success');
+          formError('restore-error', '');
+          if (summary) summary.textContent = 'Restored ' + written + '.';
+        }
+        const data = await gather();
+        renderCounts(data);
+      } catch (error) {
+        formError('restore-error', 'Restore failed: ' + error.message);
+        toast('Restore failed.', 'error');
+      } finally {
+        restoreBtn.disabled = false;
+        restoreBtn.textContent = 'Restore selected backup';
       }
     });
 
@@ -1630,13 +2032,34 @@
   }
 
   async function settingsPage() {
+    // ------------------------------------------------------------ sounds
+    const soundApi = window.NariusSounds;
+    if (soundApi) {
+      const sound = soundApi.getSettings();
+      if ($('sound-enabled-input')) $('sound-enabled-input').checked = sound.enabled;
+      if ($('sound-volume-input')) $('sound-volume-input').value = String(sound.volume);
+      if ($('sound-volume-label')) $('sound-volume-label').textContent = Math.round(sound.volume * 100) + '%';
+      $('sound-enabled-input')?.addEventListener('change', (event) => {
+        soundApi.setEnabled(event.target.checked);
+        toast(event.target.checked ? 'POS sounds enabled.' : 'POS sounds muted.', 'success');
+      });
+      $('sound-volume-input')?.addEventListener('input', (event) => {
+        soundApi.setVolume(event.target.value);
+        if ($('sound-volume-label')) $('sound-volume-label').textContent = Math.round(Number(event.target.value) * 100) + '%';
+      });
+      $('test-kot-sound')?.addEventListener('click', () => soundApi.test('kot'));
+      $('test-bill-sound')?.addEventListener('click', () => soundApi.test('bill'));
+    }
+
     $('settings-form')?.addEventListener('submit', async (event) => {
       event.preventDefault();
       try {
         await window.db.saveBusinessProfile({
           currency: ($('currency-input')?.value || 'INR').trim(),
           tax_name: ($('tax-name-input')?.value || 'GST').trim(),
-          default_tax_rate: Number($('tax-rate-input')?.value) || 0
+          default_tax_rate: Number($('tax-rate-input')?.value) || 0,
+          tax_mode: $('tax-mode-input')?.value === 'inclusive' ? 'inclusive' : 'exclusive',
+          apply_default_tax: Boolean($('apply-default-tax-input')?.checked)
         });
         toast('Settings saved.', 'success');
       } catch (error) {
@@ -1758,6 +2181,8 @@
     fill('currency-input', profile.currency || 'INR');
     fill('tax-name-input', profile.tax_name || 'GST');
     fill('tax-rate-input', profile.default_tax_rate ?? 0);
+    if ($('tax-mode-input')) $('tax-mode-input').value = profile.tax_mode === 'inclusive' ? 'inclusive' : 'exclusive';
+    if ($('apply-default-tax-input')) $('apply-default-tax-input').checked = profile.apply_default_tax === true;
     if ($('receipt-width-input')) $('receipt-width-input').value = String(profile.receipt_width || '80');
     if ($('allow-walkin-input')) $('allow-walkin-input').checked = profile.allow_walkin !== false;
     if ($('show-qr-input')) $('show-qr-input').checked = profile.show_qr !== false;

@@ -4,9 +4,12 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Settings - NARIUS By Abhinash</title>
-  <meta name="theme-color" content="#F4C542">
+  <meta name="theme-color" content="#E3B341">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="manifest" href="manifest.json">
+  <link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="NARIUS">
   <link rel="stylesheet" href="css/style.css">
   <script>try{var t=localStorage.getItem('narius_theme');if(!t){t=window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';}document.documentElement.setAttribute('data-theme',t);}catch(e){}</script>
 </head>
@@ -15,8 +18,7 @@
     <nav class="top-nav">
       <div class="nav-brand">
         <button class="hamburger" id="nav-toggle" aria-label="Open menu" aria-expanded="false"><span></span><span></span><span></span></button>
-        <div class="logo-icon">N</div>
-        <span>NARIUS</span>
+        <img class="nav-wordmark" src="assets/brand/narius-logo.png" alt="NARIUS By Abhinash">
       </div>
       <div class="nav-actions">
         <span class="status-pill" id="offline-status"><span class="status-dot"></span>Online</span>
@@ -27,7 +29,7 @@
 
     <div class="app-body">
       <aside class="sidebar">
-        <div class="sidebar-brand"><div class="logo-icon">N</div><span>NARIUS</span></div>
+        <div class="sidebar-brand"><img class="sidebar-wordmark" src="assets/brand/narius-logo-white.png" alt="NARIUS By Abhinash"></div>
         <ul class="sidebar-nav">
           <li><a href="dashboard.html"><span class="nav-icon" data-icon="dashboard"></span> Dashboard</a></li>
           <li><a href="billing.html"><span class="nav-icon" data-icon="billing"></span> New Billing</a></li>
@@ -64,7 +66,16 @@
               <div class="form-group"><label for="currency-input">Currency code</label><input type="text" id="currency-input" value="INR" maxlength="8"></div>
               <div class="form-group"><label for="tax-name-input">Tax name</label><input type="text" id="tax-name-input" value="GST" maxlength="16"></div>
               <div class="form-group"><label for="tax-rate-input">Default tax rate (%)</label><input type="number" id="tax-rate-input" min="0" max="100" step="0.01" value="0"></div>
+              <div class="form-group">
+                <label for="tax-mode-input">Price tax mode</label>
+                <select id="tax-mode-input">
+                  <option value="exclusive">Tax added on top (exclusive)</option>
+                  <option value="inclusive">Prices already include tax</option>
+                </select>
+              </div>
             </div>
+            <label class="check-row"><input type="checkbox" id="apply-default-tax-input"><span>Apply the default rate when a product has no GST rate</span></label>
+            <p class="field-hint mt-2">Bills and analytics use the same tax mode and rounding. Existing bills are never recalculated.</p>
             <button class="btn btn-primary" type="submit">Save Settings</button>
           </form>
         </div>
@@ -101,6 +112,29 @@
         </div>
 
         <div class="card">
+          <h2>Sound effects</h2>
+          <p class="text-muted">A counter call-bell plays after a KOT is saved. A short thermal-printer sound plays only after a bill is saved successfully.</p>
+          <div class="sound-row">
+            <div class="sound-copy"><strong>Enable POS sounds</strong><small>Saved on this device</small></div>
+            <label class="check-row"><input type="checkbox" id="sound-enabled-input" checked><span>On</span></label>
+          </div>
+          <div class="sound-row">
+            <div class="sound-copy"><strong>Volume</strong><small>Test before service</small></div>
+            <div class="sound-controls">
+              <input type="range" class="volume-range" id="sound-volume-input" min="0" max="1" step="0.05" value="0.8">
+              <span id="sound-volume-label">80%</span>
+            </div>
+          </div>
+          <div class="sound-row">
+            <div class="sound-copy"><strong>Test sounds</strong><small>Uses the saved volume</small></div>
+            <div class="sound-controls">
+              <button class="btn btn-outline btn-small" id="test-kot-sound" type="button">KOT bell</button>
+              <button class="btn btn-outline btn-small" id="test-bill-sound" type="button">Bill printer</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
           <h2>Business profile</h2>
           <p class="text-muted">Every field is optional. Name, address, phone, GST number, timezone and logo are used only when set.</p>
           <a class="btn btn-outline mt-2" href="business-profile.html">Edit business profile</a>
@@ -133,6 +167,8 @@
   <script src="js/login.js"></script>
   <script src="js/icons.js"></script>
   <script src="js/db.js"></script>
+  <script src="js/sounds.js"></script>
   <script src="js/pages.js"></script>
+  <script src="js/pwa.js"></script>
 </body>
 </html>

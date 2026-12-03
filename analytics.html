@@ -4,9 +4,12 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Analytics - NARIUS By Abhinash</title>
-  <meta name="theme-color" content="#F5D76E">
+  <meta name="theme-color" content="#E3B341">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="manifest" href="manifest.json">
+  <link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="NARIUS">
   <link rel="stylesheet" href="css/style.css">
   <script>try{var t=localStorage.getItem('narius_theme');if(!t){t=window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';}document.documentElement.setAttribute('data-theme',t);}catch(e){}</script>
 </head>
@@ -15,8 +18,7 @@
     <nav class="top-nav">
       <div class="nav-brand">
         <button class="hamburger" id="nav-toggle" aria-label="Open menu" aria-expanded="false"><span></span><span></span><span></span></button>
-        <div class="logo-icon">N</div>
-        <span>NARIUS</span>
+        <img class="nav-wordmark" src="assets/brand/narius-logo.png" alt="NARIUS By Abhinash">
       </div>
       <div class="nav-actions">
         <span class="status-pill" id="offline-status"><span class="status-dot"></span>Online</span>
@@ -27,7 +29,7 @@
 
     <div class="app-body">
       <aside class="sidebar">
-        <div class="sidebar-brand"><div class="logo-icon">N</div><span>NARIUS</span></div>
+        <div class="sidebar-brand"><img class="sidebar-wordmark" src="assets/brand/narius-logo-white.png" alt="NARIUS By Abhinash"></div>
         <ul class="sidebar-nav">
           <li><a href="dashboard.html"><span class="nav-icon" data-icon="dashboard"></span> Dashboard</a></li>
           <li><a href="billing.html"><span class="nav-icon" data-icon="billing"></span> New Billing</a></li>
@@ -79,6 +81,7 @@
             </div>
             <div class="analytics-range-actions">
               <button class="btn btn-primary" id="analytics-apply" type="button">Apply</button>
+              <button class="btn btn-outline" id="analytics-export-xlsx" type="button">Export Excel</button>
               <button class="btn btn-outline" id="analytics-export" type="button">Export CSV</button>
             </div>
           </div>
@@ -129,15 +132,43 @@
             <div id="voids-container"><p class="empty-state">Loading…</p></div>
           </section>
         </div>
+        <div class="analytics-extra-grid">
+          <section class="card">
+            <div class="card-head-row">
+              <h2>Peak business hours</h2>
+              <span class="text-muted">By completed bills</span>
+            </div>
+            <div id="peak-hours-container"><p class="empty-state">Loading…</p></div>
+          </section>
+
+          <section class="card">
+            <div class="card-head-row">
+              <h2>Average order value</h2>
+              <span class="text-muted">Eligible finalized sales</span>
+            </div>
+            <div id="aov-container"><p class="empty-state">Loading…</p></div>
+          </section>
+
+          <section class="card analytics-card-wide">
+            <div class="card-head-row">
+              <h2>Least-selling products</h2>
+              <span class="text-muted">Lowest quantity in the selected period · zero sales included</span>
+            </div>
+            <div id="least-products-container"><p class="empty-state">Loading…</p></div>
+          </section>
+        </div>
       </main>
     </div>
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <script src="js/supabase-client.js"></script>
   <script src="js/login.js"></script>
   <script src="js/icons.js"></script>
   <script src="js/db.js"></script>
+  <script src="js/export.js"></script>
   <script src="js/pages.js"></script>
+  <script src="js/pwa.js"></script>
 </body>
 </html>

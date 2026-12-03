@@ -4,9 +4,12 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Sign In - NARIUS By Abhinash</title>
-  <meta name="theme-color" content="#F5D76E">
+  <meta name="theme-color" content="#E3B341">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="manifest" href="manifest.json">
+  <link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="NARIUS">
   <link rel="stylesheet" href="css/style.css">
   <script>try{var t=localStorage.getItem('narius_theme');if(!t){t=window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';}document.documentElement.setAttribute('data-theme',t);}catch(e){}</script>
 </head>
@@ -14,8 +17,7 @@
   <main class="auth-container">
     <div class="auth-card">
       <div class="auth-header">
-        <div class="auth-logo" aria-hidden="true">N</div>
-        <div class="auth-brand">NARIUS By Abhinash</div>
+        <img class="auth-wordmark" src="assets/brand/narius-logo.png" alt="NARIUS By Abhinash">
         <h1>Sign In</h1>
         <p>Billing software for your business</p>
       </div>
@@ -57,5 +59,6 @@
       window.initLoginPage();
     });
   </script>
+  <script src="js/pwa.js"></script>
 </body>
 </html>
