@@ -61,7 +61,9 @@
     document.title = 'Bill No. ' + bill.bill_no + (businessName ? ' - ' + businessName : '');
 
     const wrap = $('receipt');
-    wrap.innerHTML = window.NariusReceipt.html({ ...bill, business }, { width, token });
+    // get_public_bill intentionally omits the raw token from its payload, so
+    // re-attach it for the receipt QR block (the token is already in the URL).
+    wrap.innerHTML = window.NariusReceipt.html({ ...bill, business, public_token: token }, { width, token });
     window.NariusReceipt.paintQr(wrap, token);
 
     const button = $('download-bill');

@@ -8,7 +8,7 @@
 // this cache, so a lost phone cannot expose financial data from Cache Storage.
 // ============================================================================
 
-const CACHE_NAME = 'narius-v11';
+const CACHE_NAME = 'narius-v14';
 const CORE = [
   './',
   './index.html',
@@ -49,11 +49,15 @@ const CORE = [
   './js/qrcode.min.js',
   './js/qr.js',
   './manifest.json',
+  './favicon.ico',
   './favicon.svg',
+  './assets/icons/favicon-32.png',
   './assets/icons/icon-192.png',
   './assets/icons/icon-512.png',
   './assets/icons/icon-maskable-512.png',
   './assets/icons/apple-touch-icon.png',
+  './assets/fonts/Mukta-Regular.ttf',
+  './assets/fonts/Mukta-Bold.ttf',
   './assets/sounds/kot-bell.wav',
   './assets/sounds/bill-printer.wav',
   './assets/brand/narius-logo.png',

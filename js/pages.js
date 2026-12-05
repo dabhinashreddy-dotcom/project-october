@@ -512,17 +512,41 @@
   async function customersPage() {
     const container = $('customers-table-container');
     const form = $('customer-form');
+    const searchInput = $('customer-search');
+    const countLabel = $('customers-count');
+    let customers = [];
+    let searchTerm = '';
 
-    const load = async () => {
-      const customers = await window.db.getCustomers();
+    const visibleCustomers = () => {
+      const term = searchTerm.trim().toLowerCase();
+      if (!term) return customers;
+      return customers.filter((customer) => {
+        const haystack = [customer.name, customer.phone, customer.address, customer.gst_number]
+          .filter(Boolean).join(' ').toLowerCase();
+        return haystack.includes(term);
+      });
+    };
+
+    const render = () => {
       if (!container) return;
-      if (!customers.length) {
+      const rows = visibleCustomers();
+      const total = customers.length;
+
+      if (!total) {
         container.innerHTML = empty('No customers yet. Add your first one above.');
+        if (countLabel) countLabel.textContent = '0 customers';
         return;
       }
+
+      if (!rows.length) {
+        container.innerHTML = empty('No customers match "' + searchTerm.trim() + '".');
+        if (countLabel) countLabel.textContent = '0 of ' + total + ' customers';
+        return;
+      }
+
       container.innerHTML = table(
         ['Name', 'Phone', 'Purchases', 'Outstanding', ''],
-        customers.map((c) =>
+        rows.map((c) =>
           '<tr>' +
           '<td>' + esc(c.name) + '</td>' +
           '<td>' + esc(c.phone || '-') + '</td>' +
@@ -535,19 +559,82 @@
           '</tr>')
       );
 
+      if (countLabel) {
+        countLabel.textContent = searchTerm.trim()
+          ? rows.length + ' of ' + total + ' customer' + (total === 1 ? '' : 's')
+          : total + ' customer' + (total === 1 ? '' : 's');
+      }
+
       container.querySelectorAll('[data-delete]').forEach((button) => {
         button.addEventListener('click', async () => {
           if (!window.confirm('Delete this customer? Their bills are kept but unlinked.')) return;
           try {
             await window.db.updateCustomer(button.dataset.delete, { name: '[deleted]', phone: null });
             toast('Customer removed.', 'success');
-            load();
+            await load();
           } catch (error) {
             toast('Could not delete customer: ' + error.message, 'error');
           }
         });
       });
     };
+
+    const load = async () => {
+      customers = await window.db.getCustomers();
+      render();
+    };
+
+    const exportRows = () => {
+      const rows = visibleCustomers().filter((customer) => customer.name !== '[deleted]');
+      const header = [
+        'Name', 'Phone', 'Address', 'GST number',
+        'Total purchases', 'Outstanding balance', 'Registered on'
+      ];
+      return [header].concat(rows.map((customer) => [
+        customer.name || '',
+        customer.phone || '',
+        customer.address || '',
+        customer.gst_number || '',
+        Number(customer.total_purchases) || 0,
+        Number(customer.outstanding_balance) || 0,
+        customer.created_at ? dateTime(customer.created_at) : ''
+      ]));
+    };
+
+    const downloadCsv = () => {
+      if (!window.NariusExport) return toast('Export is not available on this page.', 'error');
+      const rows = exportRows();
+      if (rows.length <= 1) return toast('No customers to export.', 'error');
+      window.NariusExport.downloadCsv(
+        'narius-customers-' + window.NariusExport.stamp() + '.csv',
+        rows
+      );
+      toast('Customer CSV downloaded.', 'success');
+    };
+
+    const downloadXlsx = () => {
+      if (!window.NariusExport) return toast('Export is not available on this page.', 'error');
+      const rows = exportRows();
+      if (rows.length <= 1) return toast('No customers to export.', 'error');
+      try {
+        const kind = window.NariusExport.downloadXlsx(
+          'narius-customers-' + window.NariusExport.stamp(),
+          [{ name: 'Customers', rows, widths: [26, 16, 34, 18, 16, 18, 22] }]
+        );
+        toast(kind === 'csv'
+          ? 'Excel library unavailable - CSV downloaded instead.'
+          : 'Customer workbook downloaded.', 'success');
+      } catch (error) {
+        toast('Export failed: ' + error.message, 'error');
+      }
+    };
+
+    searchInput?.addEventListener('input', (event) => {
+      searchTerm = event.target.value || '';
+      render();
+    });
+    $('export-customers-csv')?.addEventListener('click', downloadCsv);
+    $('export-customers-xlsx')?.addEventListener('click', downloadXlsx);
 
     form?.addEventListener('submit', async (event) => {
       event.preventDefault();
@@ -562,7 +649,7 @@
         });
         form.reset();
         toast('Customer saved.', 'success');
-        load();
+        await load();
       } catch (error) {
         toast('Could not add customer: ' + error.message, 'error');
       }
@@ -2089,7 +2176,8 @@
         }
         await window.db.saveBusinessProfile({
           allow_walkin: $('allow-walkin-input').checked,
-          show_qr: $('show-qr-input').checked,
+          // The secure bill QR is compulsory: the setting can never turn it off.
+          show_qr: true,
           receipt_width: $('receipt-width-input').value || '80',
           cafe_menu_url: menuUrl || '',
           receipt_printer_label: ($('receipt-printer-input')?.value || '').trim(),
@@ -2198,7 +2286,7 @@
     if ($('apply-default-tax-input')) $('apply-default-tax-input').checked = profile.apply_default_tax === true;
     if ($('receipt-width-input')) $('receipt-width-input').value = String(profile.receipt_width || '80');
     if ($('allow-walkin-input')) $('allow-walkin-input').checked = profile.allow_walkin !== false;
-    if ($('show-qr-input')) $('show-qr-input').checked = profile.show_qr !== false;
+    if ($('show-qr-input')) $('show-qr-input').checked = true;
     fill('cafe-menu-url-input', profile.cafe_menu_url || '');
     fill('receipt-printer-input', profile.receipt_printer_label || '');
     fill('kot-printer-input', profile.kot_printer_label || '');
@@ -2325,8 +2413,7 @@
       return;
     }
 
-    const customers = await window.db.getCustomers();
-    const customer = customers.find((c) => String(c.id) === String(customerId));
+    const customer = await window.db.getCustomer(customerId);
 
     if (!customer) {
       if (heading) heading.textContent = 'Customer not found';
@@ -2339,7 +2426,7 @@
     if ($('total-purchases')) $('total-purchases').textContent = money(customer.total_purchases);
     if ($('outstanding-balance')) $('outstanding-balance').textContent = money(customer.outstanding_balance);
 
-    const bills = (await window.db.getBills()).filter((b) => String(b.customer_id) === String(customerId));
+    const bills = await window.db.getBillsByCustomer(customerId, 200);
 
     if (!container) return;
     container.innerHTML = bills.length
@@ -2360,7 +2447,7 @@
     const color = $('primary-color');
 
     const apply = () => {
-      const value = color?.value || '#F5D76E';
+      const value = color?.value || '#294538';
       if (preview) {
         preview.style.borderColor = value;
         const title = preview.querySelector('[data-preview-title]');

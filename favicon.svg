@@ -1,11 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
-  <defs>
-    <linearGradient id="grad" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" style="stop-color:#F5D76E;stop-opacity:1" />
-      <stop offset="100%" style="stop-color:#E6C252;stop-opacity:1" />
-    </linearGradient>
-  </defs>
-  <rect width="100" height="100" rx="20" fill="url(#grad)"/>
-  <text x="50" y="60" font-family="Arial, sans-serif" font-size="50" font-weight="bold" fill="#2D3436" text-anchor="middle">N</text>
-  <text x="50" y="95" font-family="Arial, sans-serif" font-size="12" fill="#2D3436" text-anchor="middle">NARIUS</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="NARIUS By Abhinash">
+  <rect width="64" height="64" rx="14" fill="#294538"/>
+  <rect x="3.2" y="3.2" width="57.6" height="57.6" rx="11.4" fill="none" stroke="#B99A65" stroke-opacity="0.55" stroke-width="1.1"/>
+  <path d="M20.5 45.5V18.5L43.5 45.5V18.5" fill="none" stroke="#B99A65" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>

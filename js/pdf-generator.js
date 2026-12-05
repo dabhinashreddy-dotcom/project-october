@@ -17,13 +17,17 @@
 
   const PT_TO_MM = 0.3528;
   const PAPER = {
-    58: { width: 58, margin: 5 },
-    80: { width: 80, margin: 4 }
+    58: { width: 58, margin: 4.5 },
+    80: { width: 80, margin: 5 }
   };
+
+  // Replaced with ₹ once the embedded Unicode font is available; the core
+  // jsPDF fonts cannot render the rupee glyph.
+  let currencyPrefix = 'Rs. ';
 
   function money(value) {
     const n = Number(value) || 0;
-    return (n < 0 ? '-Rs. ' : 'Rs. ') + Math.abs(n).toFixed(2);
+    return (n < 0 ? '-' : '') + currencyPrefix + Math.abs(n).toFixed(2);
   }
 
   function esc(value) {
@@ -144,6 +148,50 @@
     return new URL('bill.html?token=' + encodeURIComponent(token), location.href).href;
   }
 
+  // ------------------------------------------------------- embedded fonts
+
+  let fontPromise = null;
+
+  function toBase64(buffer) {
+    const bytes = new Uint8Array(buffer);
+    let binary = '';
+    const chunk = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunk) {
+      binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+    }
+    return btoa(binary);
+  }
+
+  function loadFontFiles() {
+    if (fontPromise) return fontPromise;
+    fontPromise = (async () => {
+      const base = new URL('assets/fonts/', location.href).href;
+      const [regular, bold] = await Promise.all([
+        fetch(base + 'Mukta-Regular.ttf', { cache: 'force-cache' }),
+        fetch(base + 'Mukta-Bold.ttf', { cache: 'force-cache' })
+      ]);
+      if (!regular.ok || !bold.ok) throw new Error('Receipt font unavailable.');
+      return {
+        regular: toBase64(await regular.arrayBuffer()),
+        bold: toBase64(await bold.arrayBuffer())
+      };
+    })().catch(() => null);
+    return fontPromise;
+  }
+
+  function registerFonts(doc, fonts) {
+    if (!doc || !fonts) return false;
+    try {
+      doc.addFileToVFS('Mukta-Regular.ttf', fonts.regular);
+      doc.addFont('Mukta-Regular.ttf', 'NariusPDF', 'normal');
+      doc.addFileToVFS('Mukta-Bold.ttf', fonts.bold);
+      doc.addFont('Mukta-Bold.ttf', 'NariusPDF', 'bold');
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   async function qrDataUrl(token) {
     if (!token || !window.NariusQR || typeof window.NariusQR.toDataURL !== 'function') return null;
     try {
@@ -170,25 +218,31 @@
     const W = paper.width;
     const margin = paper.margin;
     const contentWidth = W - margin * 2;
-    const logoBox = widthKey === 58 ? 17 : 22;
+    const logoBox = widthKey === 58 ? 19 : 24;
 
-    const [logo, qr] = await Promise.all([
+    const [logo, qr, fonts] = await Promise.all([
       normaliseImage(data.business.business_logo_url, 640),
-      qrDataUrl(data.token)
+      qrDataUrl(data.token),
+      loadFontFiles()
     ]);
 
-    // A tiny measuring document. Fonts are jsPDF core fonts, so they are
-    // available synchronously; only the logo/QR images need awaiting (above).
+    // The embedded Mukta font carries the rupee glyph, so the PDF can use ₹
+    // exactly like the thermal receipt. Core fonts fall back to "Rs.".
+    const fontName = fonts ? 'NariusPDF' : 'helvetica';
+    currencyPrefix = fonts ? '₹' : 'Rs. ';
+
+    // A tiny measuring document shares the same font metrics as the final PDF.
     const measure = new window.jspdf.jsPDF({ unit: 'mm', format: [W, 400] });
+    if (fonts) registerFonts(measure, fonts);
 
     function wrap(text, size, style) {
-      measure.setFont('helvetica', style || 'normal');
+      measure.setFont(fontName, style || 'normal');
       measure.setFontSize(size);
       return measure.splitTextToSize(esc(text), contentWidth);
     }
 
     function fitRight(leftText, rightText, size, style) {
-      measure.setFont('helvetica', style || 'normal');
+      measure.setFont(fontName, style || 'normal');
       measure.setFontSize(size);
       const rightW = measure.getTextWidth(rightText);
       const budget = contentWidth - rightW - 2.2;
@@ -213,7 +267,7 @@
         lines.forEach((line) => {
           const h = fontLine(size);
           if (doc) {
-            doc.setFont('helvetica', style);
+            doc.setFont(fontName, style);
             doc.setFontSize(size);
             doc.setTextColor(color[0], color[1], color[2]);
             const x = align === 'center' ? W / 2 : align === 'right' ? W - margin : margin;
@@ -229,11 +283,11 @@
         const size = opt.size || 8;
         const h = fontLine(size);
         if (doc) {
-          doc.setFont('helvetica', opt.style || 'normal');
+          doc.setFont(fontName, opt.style || 'normal');
           doc.setFontSize(size);
           doc.setTextColor(20, 20, 20);
           doc.text(esc(fitRight(String(left), String(right), size, opt.style)), margin, y + h * 0.78);
-          doc.setFont('helvetica', opt.rightStyle || opt.style || 'normal');
+          doc.setFont(fontName, opt.rightStyle || opt.style || 'normal');
           doc.text(esc(right), W - margin, y + h * 0.78, { align: 'right' });
         }
         y += h + (opt.gap != null ? opt.gap : 0.6);
@@ -311,7 +365,7 @@
         doc.rect(margin, y, contentWidth, boxH);
         if (tokenW) {
           doc.line(margin + tokenW, y, margin + tokenW, y + boxH);
-          doc.setFont('helvetica', 'bold');
+          doc.setFont(fontName, 'bold');
           doc.setTextColor(40, 40, 40);
           doc.setFontSize(5.8);
           doc.text('TOKEN', margin + tokenW / 2, y + 3.4, { align: 'center' });
@@ -414,7 +468,7 @@
 
       divider(0.6);
 
-      if (qr && business.show_qr !== false) {
+      if (qr) {
         const size = is58 ? 19 : 23;
         if (doc) {
           try { doc.addImage(qr, 'PNG', (W - size) / 2, y, size, size, undefined, 'FAST'); } catch (_) {}
@@ -437,6 +491,7 @@
 
     const height = Math.max(layout(null), widthKey === 58 ? 80 : 100);
     const doc = new window.jspdf.jsPDF({ unit: 'mm', format: [W, height], orientation: 'portrait' });
+    if (fonts) registerFonts(doc, fonts);
     doc.setProperties({
       title: 'Bill ' + (data.bill_no || ''),
       subject: data.business.business_name || 'NARIUS By Abhinash',

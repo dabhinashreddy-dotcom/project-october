@@ -4,8 +4,10 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Settings - NARIUS By Abhinash</title>
-  <meta name="theme-color" content="#E3B341">
+  <meta name="theme-color" content="#294538">
+  <link rel="icon" href="favicon.ico" sizes="any">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="assets/icons/favicon-32.png" type="image/png" sizes="32x32">
   <link rel="manifest" href="manifest.json">
   <link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -23,7 +25,6 @@
       <div class="nav-actions">
         <span class="status-pill" id="offline-status"><span class="status-dot"></span>Online</span>
         <button class="btn btn-icon theme-toggle" id="theme-toggle" aria-label="Toggle dark mode" aria-pressed="false"></button>
-        <div class="user-profile"><span id="user-initial">U</span></div>
       </div>
     </nav>
 
@@ -53,10 +54,17 @@
           <p>Billing preferences, appearance and account security.</p>
         </header>
 
-        <div class="card">
-          <h2>Appearance</h2>
-          <p class="text-muted">Current: <span id="current-theme">Light Mode</span></p>
-          <button class="btn btn-outline mt-2" id="theme-toggle-btn" type="button">Toggle dark / light mode</button>
+        <div class="card appearance-card">
+          <div class="appearance-row">
+            <div class="appearance-copy">
+              <h2>Appearance</h2>
+              <p class="text-muted">Current: <span id="current-theme">Light Mode</span></p>
+            </div>
+            <button class="theme-switch" id="theme-toggle-btn" type="button" role="switch" aria-checked="false" aria-label="Toggle dark mode">
+              <span class="theme-switch-track" aria-hidden="true"><span class="theme-switch-thumb"></span></span>
+              <span class="theme-switch-label">Light mode</span>
+            </button>
+          </div>
         </div>
 
         <div class="card">
@@ -105,7 +113,8 @@
               </div>
             </div>
             <label class="check-row"><input type="checkbox" id="allow-walkin-input" checked><span>Allow walk-in customers without a phone number</span></label>
-            <label class="check-row"><input type="checkbox" id="show-qr-input" checked><span>Show the secure bill QR code on receipts</span></label>
+            <label class="check-row"><input type="checkbox" id="show-qr-input" checked disabled><span>Secure bill QR code on receipts <small class="text-muted">(always enabled)</small></span></label>
+            <p class="field-hint">Every finalized bill gets a unique random access token, so customers can only open their own bill.</p>
             <p class="field-hint mt-2">Browsers cannot select a printer silently. A print dialog opens for the receipt and for each KOT. The labels above are for your staff reference. Read the <a href="PRINTING-GUIDE.md" target="_blank" rel="noopener">printer setup guide</a>.</p>
             <button class="btn btn-primary mt-2" type="submit">Save Billing Preferences</button>
           </form>

@@ -4,8 +4,10 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>New Bill - NARIUS By Abhinash</title>
-  <meta name="theme-color" content="#E3B341">
+  <meta name="theme-color" content="#294538">
+  <link rel="icon" href="favicon.ico" sizes="any">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="assets/icons/favicon-32.png" type="image/png" sizes="32x32">
   <link rel="manifest" href="manifest.json">
   <link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -22,13 +24,12 @@
       </div>
       <div class="nav-actions">
         <span class="status-pill" id="offline-status"><span class="status-dot"></span>Online</span>
-        <button class="btn btn-icon theme-toggle" id="theme-toggle" aria-label="Toggle dark mode" aria-pressed="false"></button>
-        <div class="user-profile"><span id="user-initial">U</span></div>
+        <button class="btn btn-icon theme-toggle" aria-label="Toggle dark mode" aria-pressed="false"></button>
       </div>
     </nav>
 
     <div class="app-body">
-      <aside class="sidebar">
+      <aside class="sidebar" id="pos-sidebar">
         <div class="sidebar-brand"><img class="sidebar-wordmark" src="assets/brand/narius-logo-white.png" alt="NARIUS By Abhinash"></div>
         <ul class="sidebar-nav">
           <li><a href="dashboard.html"><span class="nav-icon" data-icon="dashboard"></span> Dashboard</a></li>
@@ -50,6 +51,7 @@
       <main class="main-content pos-main">
         <div class="pos-workspace-bar">
           <div class="pos-workspace-brand">
+            <button class="hamburger pos-nav-toggle" id="pos-nav-toggle" type="button" aria-label="Open navigation" aria-expanded="false" aria-controls="pos-sidebar"><span></span><span></span><span></span></button>
             <img class="pos-wordmark" src="assets/brand/narius-logo.png" alt="NARIUS By Abhinash">
             <small>New bill</small>
           </div>
@@ -152,9 +154,10 @@
                   <span class="cart-hint" id="customer-hint">Optional</span>
                 </div>
                 <div class="customer-fields customer-fields-phone-first">
-                  <div class="field">
+                  <div class="field autocomplete-field">
                     <label for="customer-phone">Phone</label>
-                    <input type="tel" id="customer-phone" placeholder="10-digit phone" inputmode="tel" autocomplete="off">
+                    <input type="tel" id="customer-phone" placeholder="Start typing a phone number" inputmode="tel" autocomplete="off">
+                    <div class="suggestions-list" id="phone-suggestions" hidden></div>
                     <p class="field-hint" id="customer-lookup" hidden></p>
                   </div>
                   <div class="field autocomplete-field">

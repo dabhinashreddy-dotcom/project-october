@@ -64,7 +64,8 @@
     const items = bill.items || [];
     const width = Number(opts.width || business.receipt_width || 80) === 58 ? 58 : 80;
     const token = formatToken(bill.token_no || opts.token || '');
-    const showQr = business.show_qr !== false && (opts.showQr !== false);
+    // The secure bill QR is compulsory for every finalized bill.
+    const showQr = opts.showQr !== false;
     const orderType = orderTypeLabel(bill.order_type);
     const table = bill.table_no ? 'Table ' + bill.table_no : '';
     const payments = bill.payments || [];

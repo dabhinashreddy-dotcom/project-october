@@ -89,6 +89,26 @@
     '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>' +
     '</span>';
 
+  let themeAnimTimer = null;
+
+  function animateThemeSwitch() {
+    const root = document.documentElement;
+    root.classList.add('theme-switching');
+    document.querySelectorAll('#theme-toggle, #theme-toggle-btn').forEach((btn) => {
+      btn.classList.remove('theme-switch-anim');
+      // Force a reflow so the animation restarts on rapid taps.
+      void btn.offsetWidth;
+      btn.classList.add('theme-switch-anim');
+    });
+    clearTimeout(themeAnimTimer);
+    themeAnimTimer = setTimeout(() => {
+      root.classList.remove('theme-switching');
+      document.querySelectorAll('#theme-toggle, #theme-toggle-btn').forEach((btn) => {
+        btn.classList.remove('theme-switch-anim');
+      });
+    }, 560);
+  }
+
   function applyTheme(theme) {
     const next = theme === 'dark' ? 'dark' : 'light';
     document.documentElement.setAttribute('data-theme', next);
@@ -96,14 +116,22 @@
     try { localStorage.setItem(THEME_KEY, next); } catch (_) {}
 
     document.querySelectorAll('#theme-toggle, #theme-toggle-btn').forEach((btn) => {
-      btn.classList.add('theme-toggle');
-      if (btn.id === 'theme-toggle' && btn.dataset.themeIcons !== '1') {
-        btn.innerHTML = THEME_ICONS;
-        btn.dataset.themeIcons = '1';
+      if (btn.id === 'theme-toggle') {
+        btn.classList.add('theme-toggle');
+        if (btn.dataset.themeIcons !== '1') {
+          btn.innerHTML = THEME_ICONS;
+          btn.dataset.themeIcons = '1';
+        }
+        btn.setAttribute('aria-pressed', next === 'dark' ? 'true' : 'false');
       }
-      btn.setAttribute('aria-pressed', next === 'dark' ? 'true' : 'false');
-      btn.setAttribute('title', next === 'dark' ? 'Switch to light mode' : 'Switch to dark mode');
-      btn.setAttribute('aria-label', btn.getAttribute('title'));
+      if (btn.id === 'theme-toggle-btn') {
+        btn.setAttribute('aria-checked', next === 'dark' ? 'true' : 'false');
+        const switchLabel = btn.querySelector('.theme-switch-label');
+        if (switchLabel) switchLabel.textContent = next === 'dark' ? 'Dark mode' : 'Light mode';
+      }
+      const title = next === 'dark' ? 'Switch to light mode' : 'Switch to dark mode';
+      btn.setAttribute('title', title);
+      btn.setAttribute('aria-label', title);
     });
 
     const label = document.getElementById('current-theme');
@@ -116,6 +144,7 @@
 
   window.toggleTheme = function () {
     applyTheme(currentTheme() === 'dark' ? 'light' : 'dark');
+    animateThemeSwitch();
   };
 
   window.initTheme = function () {

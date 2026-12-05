@@ -747,24 +747,27 @@
 
   // --------------------------------------------------------------- customer
 
-  function hideSuggestions() {
-    const box = $('customer-suggestions');
-    if (box) {
-      box.hidden = true;
-      box.innerHTML = '';
-    }
+  function hideSuggestions(boxId) {
+    const ids = boxId ? [boxId] : ['customer-suggestions', 'phone-suggestions'];
+    ids.forEach((id) => {
+      const box = $(id);
+      if (box) {
+        box.hidden = true;
+        box.innerHTML = '';
+      }
+    });
   }
 
-  function showSuggestions(customers) {
-    const box = $('customer-suggestions');
+  function showSuggestions(customers, boxId) {
+    const box = $(boxId || 'customer-suggestions');
     if (!box) return;
     if (!customers.length) {
-      hideSuggestions();
+      hideSuggestions(boxId || 'customer-suggestions');
       return;
     }
     box.innerHTML = customers.map((c) =>
       '<button type="button" class="suggestion" data-customer="' + esc(c.id) + '">' +
-      '<span class="suggestion-name">' + esc(c.name) + '</span>' +
+      '<span class="suggestion-name">' + esc(c.name || 'Unnamed') + '</span>' +
       '<span class="suggestion-meta">' + esc(c.phone || 'No phone') +
       (Number(c.total_purchases) ? ' · ' + money(c.total_purchases) : '') + '</span></button>').join('');
     box.hidden = false;
@@ -800,14 +803,28 @@
 
   async function searchCustomer(term) {
     if (!term || term.length < 2) {
-      hideSuggestions();
+      hideSuggestions('customer-suggestions');
       return;
     }
     try {
       const customers = await window.db.searchCustomers(term);
-      showSuggestions(customers);
+      showSuggestions(customers, 'customer-suggestions');
     } catch (_) {
-      hideSuggestions();
+      hideSuggestions('customer-suggestions');
+    }
+  }
+
+  async function searchPhone(prefix) {
+    const value = normalisePhone(prefix);
+    if (value.length < 2) {
+      hideSuggestions('phone-suggestions');
+      return;
+    }
+    try {
+      const customers = await window.db.searchCustomersByPhone(value);
+      showSuggestions(customers, 'phone-suggestions');
+    } catch (_) {
+      hideSuggestions('phone-suggestions');
     }
   }
 
@@ -1190,7 +1207,8 @@
         apply_default_tax: profile.apply_default_tax === true,
         bill_footer: 'Powered via NARIUS By Abhinash',
         receipt_width: Number(profile.receipt_width) || 80,
-        show_qr: profile.show_qr !== false
+        // Compulsory secure QR on every bill, regardless of legacy settings.
+        show_qr: true
       }
     };
   }
@@ -1440,6 +1458,17 @@
     document.querySelector('.cart-overlay')?.classList.remove('active');
   }
 
+  // ----------------------------------------------------------- billing nav
+
+  function setPosNav(open) {
+    document.body.classList.toggle('pos-nav-open', open);
+    const toggle = $('pos-nav-toggle');
+    if (toggle) toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+    document.querySelector('.overlay-backdrop')?.classList.toggle('active', open);
+  }
+
+  function closePosNav() { setPosNav(false); }
+
   // ------------------------------------------------------------ bill actions
 
   function billUrl(bill) {
@@ -1551,6 +1580,14 @@
 
     $('cart-sheet-close')?.addEventListener('click', closeMobileCart);
 
+    $('pos-nav-toggle')?.addEventListener('click', () => {
+      setPosNav(!document.body.classList.contains('pos-nav-open'));
+    });
+    document.querySelector('.overlay-backdrop')?.addEventListener('click', closePosNav);
+    document.querySelectorAll('#pos-sidebar a').forEach((link) => {
+      link.addEventListener('click', closePosNav);
+    });
+
     // Keep the bill totals compact on every screen. The breakup starts
     // collapsed so the order details above keep their height; tapping the
     // header reveals subtotal, tax and discount on demand.
@@ -1649,16 +1686,44 @@
     });
 
     $('customer-name')?.addEventListener('blur', () => {
-      setTimeout(hideSuggestions, 180);
+      setTimeout(() => hideSuggestions('customer-suggestions'), 180);
     });
 
     $('customer-phone')?.addEventListener('input', (event) => {
-      state.customer.phone = event.target.value;
+      const raw = event.target.value;
+      state.customer.phone = raw;
+      state.customer.id = null;
+      state.lookupCustomer = null;
       clearTimeout(state.phoneTimer);
-      state.phoneTimer = setTimeout(() => lookupPhone(event.target.value), 350);
+      const normalised = normalisePhone(raw);
+      if (normalised.length === 10) {
+        renderCustomerLookup(null);
+        state.phoneTimer = setTimeout(() => lookupPhone(raw), 220);
+        return;
+      }
+      renderCustomerLookup(null);
+      if (normalised.length >= 2) {
+        state.phoneTimer = setTimeout(() => searchPhone(raw), 200);
+      } else {
+        hideSuggestions('phone-suggestions');
+      }
     });
 
-    $('customer-phone')?.addEventListener('blur', (event) => lookupPhone(event.target.value));
+    $('customer-phone')?.addEventListener('blur', (event) => {
+      setTimeout(() => hideSuggestions('phone-suggestions'), 180);
+      if (normalisePhone(event.target.value).length === 10) lookupPhone(event.target.value);
+    });
+
+    ['customer-name', 'customer-phone'].forEach((id) => {
+      $(id)?.addEventListener('keydown', (event) => {
+        if (event.key !== 'Enter') return;
+        const box = $(id === 'customer-phone' ? 'phone-suggestions' : 'customer-suggestions');
+        const first = box && !box.hidden ? box.querySelector('[data-customer]') : null;
+        if (!first) return;
+        event.preventDefault();
+        first.click();
+      });
+    });
 
     $('generate-bill-btn')?.addEventListener('click', generateBill);
     $('send-kot-btn')?.addEventListener('click', () => sendKotInternal({}));
@@ -1684,6 +1749,7 @@
       if (event.key === 'Escape') {
         closeModal();
         closeMobileCart();
+        closePosNav();
         hideSuggestions();
       }
       if (event.target.matches('input, textarea, select')) return;

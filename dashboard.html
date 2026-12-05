@@ -4,8 +4,10 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Dashboard - NARIUS By Abhinash</title>
-  <meta name="theme-color" content="#E3B341">
+  <meta name="theme-color" content="#294538">
+  <link rel="icon" href="favicon.ico" sizes="any">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="assets/icons/favicon-32.png" type="image/png" sizes="32x32">
   <link rel="manifest" href="manifest.json">
   <link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -22,7 +24,6 @@
       </div>
       <div class="nav-actions">
         <button class="btn btn-icon" id="theme-toggle" aria-label="Toggle dark mode"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor" stroke="none"/></svg></button>
-        <div class="user-profile"><span id="user-initial">U</span></div>
       </div>
     </nav>
 
@@ -44,57 +45,69 @@
         <div class="sidebar-footer"><button class="btn btn-outline" id="logout-btn"><span class="nav-icon" data-icon="arrowRight"></span><span class="nav-label">Sign Out</span></button></div>
       </aside>
 
-      <main class="main-content">
-        <header class="page-header">
-          <h1>Dashboard</h1>
-          <p>Live business performance from your Supabase records.</p>
+      <main class="main-content dash-main">
+        <header class="page-header dash-header">
+          <div>
+            <h1>Dashboard</h1>
+            <p id="dash-today-label">Today's business at a glance.</p>
+          </div>
+          <a class="btn btn-outline btn-small dash-header-action" href="sales.html">Sales history</a>
         </header>
 
-        <div class="dash-hero">
-          <section class="dash-hero-main">
-            <span class="dash-kicker">Today so far</span>
-            <h2 id="dash-today-sales">₹0.00</h2>
-            <p id="dash-today-meta">Loading today's sales…</p>
-          </section>
-          <div class="dash-hero-side">
-            <div class="dash-mini"><span>This month</span><strong id="dash-month-sales">₹0.00</strong><small id="dash-month-delta">—</small></div>
-            <div class="dash-mini"><span>Bills this month</span><strong id="dash-month-bills">0</strong><small id="dash-month-bills-note">—</small></div>
-            <div class="dash-mini"><span>Average order</span><strong id="dash-aov">₹0.00</strong><small>This month</small></div>
-            <div class="dash-mini"><span>Outstanding</span><strong id="dash-outstanding">₹0.00</strong><small id="dash-outstanding-note">Customer credit</small></div>
-          </div>
-        </div>
+        <section class="dash-stats" aria-label="Key metrics">
+          <article class="dash-stat dash-stat-primary">
+            <span class="dash-stat-label">Today's Sales</span>
+            <strong id="dash-today-sales">₹0.00</strong>
+            <small id="dash-today-meta">Loading…</small>
+          </article>
+          <article class="dash-stat">
+            <span class="dash-stat-label">Total Orders</span>
+            <strong id="dash-total-orders">0</strong>
+            <small id="dash-total-orders-note">Completed bills</small>
+          </article>
+          <article class="dash-stat">
+            <span class="dash-stat-label">Average Bill Value</span>
+            <strong id="dash-aov">₹0.00</strong>
+            <small id="dash-aov-note">This month</small>
+          </article>
+          <article class="dash-stat">
+            <span class="dash-stat-label">Total Customers</span>
+            <strong id="dash-total-customers">0</strong>
+            <small id="dash-customers-note">Saved customers</small>
+          </article>
+        </section>
 
-        <div class="dash-grid">
-          <section class="dash-card">
-            <div class="dash-card-head"><h2>Revenue · last 14 days</h2><span id="dash-trend-total"></span></div>
-            <div id="dash-trend"><div class="dash-empty">Loading…</div></div>
+        <div class="dash-layout">
+          <section class="dash-card dash-card-wide">
+            <div class="dash-card-head"><h2>Sales Overview</h2><span id="dash-trend-total"></span></div>
+            <div id="dash-trend" class="dash-chart"><div class="dash-empty">Loading…</div></div>
           </section>
 
           <section class="dash-card">
-            <div class="dash-card-head"><h2>Payment mix</h2><span>This month</span></div>
+            <div class="dash-card-head"><h2>Payment Method Breakdown</h2><span>This month</span></div>
             <div id="dash-payments"><div class="dash-empty">Loading…</div></div>
           </section>
 
-          <section class="dash-card">
-            <div class="dash-card-head"><h2>Recent sales</h2><a class="link-btn" href="sales.html">View all</a></div>
+          <section class="dash-card dash-card-wide">
+            <div class="dash-card-head"><h2>Recent Transactions</h2><a class="link-btn" href="sales.html">View all</a></div>
             <div class="table-wrapper" id="recent-sales-container"><p class="empty-state">Loading…</p></div>
           </section>
 
           <section class="dash-card">
-            <div class="dash-card-head"><h2>Top products</h2><span>This month</span></div>
+            <div class="dash-card-head"><h2>Best-Selling Products</h2><span>This month</span></div>
             <div id="dash-top-products"><div class="dash-empty">Loading…</div></div>
           </section>
 
-          <section class="dash-card">
-            <div class="dash-card-head"><h2>Inventory watch</h2><a class="link-btn" href="inventory.html">Inventory</a></div>
-            <div id="dash-low-stock"><div class="dash-empty">Loading…</div></div>
-          </section>
-
-          <section class="dash-card">
-            <div class="dash-card-head"><h2>Expenses</h2><span>This month</span></div>
-            <div id="dash-expenses"><div class="dash-empty">Loading…</div></div>
+          <section class="dash-card dash-card-full">
+            <div class="dash-card-head"><h2>Peak Business Hours</h2><span id="dash-peak-note">Last 30 days</span></div>
+            <div id="dash-peak" class="dash-chart"><div class="dash-empty">Loading…</div></div>
           </section>
         </div>
+
+        <a class="dash-new-bill" href="billing.html" aria-label="Create a new bill">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2h9l3 3v17l-3-2-3 2-3-2-3 2V2z"/><path d="M9 8h6M9 12h6"/></svg>
+          <span>New Bill</span>
+        </a>
       </main>
     </div>
   </div>

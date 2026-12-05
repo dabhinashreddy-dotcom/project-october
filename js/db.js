@@ -232,6 +232,17 @@
     return data || [];
   }
 
+  async function getActiveBillCount() {
+    const userId = requireUser();
+    const { count, error } = await client()
+      .from('bills')
+      .select('id', { count: 'exact', head: true })
+      .eq('user_id', userId)
+      .is('voided_at', null);
+    if (error) throw error;
+    return count || 0;
+  }
+
   async function getBillItemsForBills(ids) {
     const list = (ids || []).filter(Boolean);
     if (!list.length) return [];
@@ -439,6 +450,13 @@
 
   // -------------------------------------------------------------- customers
 
+  function normaliseCustomerPhone(value) {
+    let digits = String(value || '').replace(/\D/g, '');
+    if (digits.length > 10 && digits.startsWith('91')) digits = digits.slice(2);
+    if (digits.length > 10 && digits.startsWith('0')) digits = digits.slice(1);
+    return digits;
+  }
+
   async function getCustomers() {
     const userId = requireUser();
     const { data, error } = await client()
@@ -450,6 +468,46 @@
     return data || [];
   }
 
+  async function getCustomer(id) {
+    const userId = requireUser();
+    if (!id) return null;
+    const { data, error } = await client()
+      .from('customers')
+      .select('id,name,phone,address,gst_number,total_purchases,outstanding_balance,created_at')
+      .eq('user_id', userId)
+      .eq('id', id)
+      .maybeSingle();
+    if (error) throw error;
+    return data || null;
+  }
+
+  // One customer's bills only: avoids downloading every bill just to filter
+  // client-side on the customer details page.
+  async function getBillsByCustomer(customerId, limit) {
+    const userId = requireUser();
+    if (!customerId) return [];
+    const { data, error } = await client()
+      .from('bills')
+      .select('id,bill_no,bill_number,created_at,bill_date,total_amount,payment_status,public_token')
+      .eq('user_id', userId)
+      .eq('customer_id', customerId)
+      .order('created_at', { ascending: false })
+      .limit(Math.min(500, Math.max(1, Number(limit) || 100)));
+    if (error) throw error;
+    return data || [];
+  }
+
+  async function getCustomerCount() {
+    const userId = requireUser();
+    const { count, error } = await client()
+      .from('customers')
+      .select('id', { count: 'exact', head: true })
+      .eq('user_id', userId)
+      .neq('name', '[deleted]');
+    if (error) throw error;
+    return count || 0;
+  }
+
   async function searchCustomers(query) {
     const userId = requireUser();
     const term = String(query || '').trim();
@@ -458,7 +516,7 @@
     if (!safe) return [];
     const { data, error } = await client()
       .from('customers')
-      .select('*')
+      .select('id,name,phone,total_purchases,outstanding_balance')
       .eq('user_id', userId)
       .or('name.ilike.%' + safe + '%,phone.ilike.%' + safe + '%')
       .order('total_purchases', { ascending: false })
@@ -467,13 +525,44 @@
     return (data || []).filter((c) => c.name !== '[deleted]');
   }
 
+  // Prefix search for the billing phone field. Only digits reach the query, so
+  // wildcard characters can never widen the result set. At most 8 rows are
+  // returned and only non-sensitive columns are selected.
+  async function searchCustomersByPhone(prefix) {
+    const userId = requireUser();
+    const raw = String(prefix || '').replace(/\D/g, '');
+    if (raw.length < 2) return [];
+
+    // Try the digits as typed plus the local-number form. This keeps prefix
+    // search working while someone is still typing "+91 7205…" instead of
+    // silently returning nothing until all ten digits are present.
+    const prefixes = new Set([raw]);
+    if (raw.length > 2 && raw.startsWith('91')) prefixes.add(raw.slice(2));
+    if (raw.length > 1 && raw.startsWith('0')) prefixes.add(raw.slice(1));
+    const candidates = Array.from(prefixes).filter((value) => value.length >= 2);
+    if (!candidates.length) return [];
+
+    const { data, error } = await client()
+      .from('customers')
+      .select('id,name,phone,total_purchases,outstanding_balance')
+      .eq('user_id', userId)
+      .or(candidates.map((value) => 'phone.like.' + value + '%').join(','))
+      .neq('name', '[deleted]')
+      .order('total_purchases', { ascending: false })
+      .limit(8);
+    if (error) throw error;
+    return data || [];
+  }
+
   async function findCustomerByPhone(phone) {
     const userId = requireUser();
-    const value = String(phone || '').trim();
+    let value = String(phone || '').replace(/\D/g, '');
+    if (value.length > 10 && value.startsWith('91')) value = value.slice(2);
+    if (value.length > 10 && value.startsWith('0')) value = value.slice(1);
     if (!value) return null;
     const { data, error } = await client()
       .from('customers')
-      .select('*')
+      .select('id,name,phone,total_purchases,outstanding_balance')
       .eq('user_id', userId)
       .eq('phone', value)
       .limit(1);
@@ -483,7 +572,7 @@
 
   async function createCustomer(customerData) {
     const userId = requireUser();
-    const phone = String(customerData.phone || '').trim();
+    const phone = normaliseCustomerPhone(customerData.phone);
     if (phone) {
       const existing = await findCustomerByPhone(phone);
       if (existing) {
@@ -500,7 +589,7 @@
     }
     const { data, error } = await client()
       .from('customers')
-      .insert({ ...customerData, user_id: userId })
+      .insert({ ...customerData, phone: phone || null, user_id: userId })
       .select()
       .single();
     if (error) throw error;
@@ -958,6 +1047,7 @@
     getBills,
     getBillsPage,
     getBillsForRange,
+    getActiveBillCount,
     getBillDateBounds,
     getBillItems,
     getBillItemsForBills,
@@ -986,7 +1076,11 @@
     attachBillOrder,
     // customers
     getCustomers,
+    getCustomer,
+    getBillsByCustomer,
+    getCustomerCount,
     searchCustomers,
+    searchCustomersByPhone,
     findCustomerByPhone,
     createCustomer,
     updateCustomer,
