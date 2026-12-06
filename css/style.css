@@ -1677,6 +1677,7 @@ kbd {
   width: min(560px, 100%);
   max-height: 88vh;
   overflow-y: auto;
+  overflow-anchor: none;
   padding: 20px;
   border-radius: 16px;
   background: var(--surface);
@@ -4409,6 +4410,7 @@ body[data-page="dashboard"] .main-content { padding-bottom: 108px; }
   margin: 0 auto 2.2mm;
   object-fit: contain;
   image-rendering: auto;
+  filter: grayscale(1) contrast(1.18);
 }
 
 .receipt-business {
@@ -5199,6 +5201,7 @@ body.sticky-note-resizing .sticky-note { user-select: none; }
   max-height: min(46vh, 380px);
   padding: 14px;
   overflow: auto;
+  overflow-anchor: none;
   background:
     repeating-linear-gradient(45deg, rgba(0, 0, 0, 0.025) 0 6px, transparent 6px 12px),
     var(--surface-3);

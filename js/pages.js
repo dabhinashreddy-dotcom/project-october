@@ -294,6 +294,9 @@
               }
               preview.dataset.width = String(width);
               if (sizeLabel) sizeLabel.textContent = width + 'mm';
+              // Scroll anchoring can jump the preview to the QR when the logo
+              // or QR image finishes loading. Keep the receipt top visible.
+              preview.scrollTop = 0;
             };
             document.querySelectorAll('.reprint-size').forEach((button) => {
               button.addEventListener('click', () => {
@@ -307,6 +310,8 @@
               });
             });
             setPreview();
+            const card = document.querySelector('.modal-card');
+            if (card) card.scrollTop = 0;
 
             $('reprint-open')?.addEventListener('click', () => {
               const html = receiptPrintHtmlWithQr(bill, width);

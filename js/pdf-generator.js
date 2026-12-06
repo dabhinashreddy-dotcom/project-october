@@ -107,9 +107,12 @@
   }
 
   // Returns { dataUrl, width, height } where width/height are the natural
-  // pixel dimensions, so the caller can keep the aspect ratio.
-  async function normaliseImage(url, maxPixel) {
+  // pixel dimensions, so the caller can keep the aspect ratio. When
+  // opts.grayscale is set the pixels are converted to black-and-white so the
+  // printed logo matches the mono thermal receipt (the CSS version uses filter).
+  async function normaliseImage(url, maxPixel, opts) {
     if (!url) return null;
+    const o = opts || {};
     let objectUrl = null;
     try {
       let img;
@@ -131,6 +134,23 @@
       const ctx = canvas.getContext('2d');
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      if (o.grayscale) {
+        try {
+          const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height);
+          const data = pixels.data;
+          for (let i = 0; i < data.length; i += 4) {
+            if (data[i + 3] === 0) continue;
+            // Luma-weighted mono conversion with a slight contrast lift so
+            // dark logo strokes stay crisp on thermal paper.
+            const luma = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+            const v = Math.max(0, Math.min(255, Math.round((luma - 128) * 1.18 + 128)));
+            data[i] = v;
+            data[i + 1] = v;
+            data[i + 2] = v;
+          }
+          ctx.putImageData(pixels, 0, 0);
+        } catch (_) {}
+      }
       return {
         dataUrl: canvas.toDataURL('image/png'),
         width: naturalW,
@@ -221,7 +241,7 @@
     const logoBox = widthKey === 58 ? 19 : 24;
 
     const [logo, qr, fonts] = await Promise.all([
-      normaliseImage(data.business.business_logo_url, 640),
+      normaliseImage(data.business.business_logo_url, 640, { grayscale: true }),
       qrDataUrl(data.token),
       loadFontFiles()
     ]);
