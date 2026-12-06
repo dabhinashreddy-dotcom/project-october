@@ -48,9 +48,11 @@
   }
 
   function table(headers, rows) {
-    return '<table class="data-table"><thead><tr>' +
+    // Every data table scrolls horizontally on narrow screens instead of
+    // squeezing the columns and clipping the row actions.
+    return '<div class="table-wrapper"><table class="data-table"><thead><tr>' +
       headers.map((h) => '<th>' + esc(h) + '</th>').join('') +
-      '</tr></thead><tbody>' + rows.join('') + '</tbody></table>';
+      '</tr></thead><tbody>' + rows.join('') + '</tbody></table></div>';
   }
 
   function empty(message) {
@@ -109,6 +111,13 @@
     const container = $('sales-table-container');
     const search = $('sales-search');
     const statusSelect = $('sales-status');
+    const paymentSelect = $('sales-payment');
+    const orderTypeSelect = $('sales-order-type');
+    const printSelect = $('sales-print-status');
+    const presetSelect = $('sales-date-preset');
+    const customRange = $('sales-custom-range');
+    const fromInput = $('sales-from');
+    const toInput = $('sales-to');
     const countLabel = $('sales-count');
     const pageLabel = $('sales-page');
     const prev = $('sales-prev');
@@ -121,6 +130,62 @@
     let searchTimer = null;
     let loading = false;
 
+    const startOfDay = (date) => {
+      const copy = new Date(date);
+      copy.setHours(0, 0, 0, 0);
+      return copy;
+    };
+
+    // Resolve the chosen preset to a [start, end) UTC window. "All time"
+    // returns no bounds so the query stays unbounded.
+    function rangeForFilters() {
+      const preset = presetSelect ? presetSelect.value : 'all';
+      const now = new Date();
+      const today = startOfDay(now);
+      const tomorrow = new Date(today);
+      tomorrow.setDate(tomorrow.getDate() + 1);
+      let start = null;
+      let end = null;
+
+      if (preset === 'today') {
+        start = today;
+        end = tomorrow;
+      } else if (preset === 'yesterday') {
+        start = new Date(today);
+        start.setDate(start.getDate() - 1);
+        end = today;
+      } else if (preset === 'last7') {
+        start = new Date(today);
+        start.setDate(start.getDate() - 6);
+        end = tomorrow;
+      } else if (preset === 'month') {
+        start = new Date(now.getFullYear(), now.getMonth(), 1);
+        end = tomorrow;
+      } else if (preset === 'last_month') {
+        start = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+        end = new Date(now.getFullYear(), now.getMonth(), 1);
+      } else if (preset === 'custom') {
+        const from = fromInput && fromInput.value ? new Date(fromInput.value + 'T00:00:00') : null;
+        const to = toInput && toInput.value ? new Date(toInput.value + 'T00:00:00') : null;
+        if (from && !isNaN(from)) start = startOfDay(from);
+        if (to && !isNaN(to)) {
+          end = startOfDay(to);
+          end.setDate(end.getDate() + 1);
+        }
+      }
+
+      return {
+        startIso: start ? start.toISOString() : null,
+        endIso: end ? end.toISOString() : null
+      };
+    }
+
+    function syncCustomRange() {
+      if (!customRange) return;
+      customRange.hidden = !(presetSelect && presetSelect.value === 'custom');
+    }
+    syncCustomRange();
+
     const withBill = async (id, callback) => {
       try {
         const bill = await window.db.getBillFull(id);
@@ -130,6 +195,177 @@
         toast('Could not load bill: ' + error.message, 'error');
       }
     };
+
+    // ---------------------------------------------------- print status + reprint
+    const PRINT_LABELS = {
+      unprinted: 'Unprinted',
+      saved: 'Saved · unprinted',
+      requested: 'Print requested',
+      printed: 'Printed'
+    };
+
+    function printBadge(status) {
+      const value = status || 'unprinted';
+      const cls = value === 'printed' ? 'badge-success'
+        : value === 'requested' ? 'badge-warning'
+        : value === 'saved' ? 'badge-info'
+        : 'badge-completed';
+      return '<span class="badge ' + cls + '">' + esc(PRINT_LABELS[value] || value) + '</span>';
+    }
+
+    function setPrintStatus(billId, status) {
+      return window.db.setBillPrintStatus(billId, status).then((result) => {
+        // Keep the local row honest without waiting for a full reload.
+        const row = rows.find((item) => item.id === billId);
+        if (row) row.print_status = status;
+        return result;
+      });
+    }
+
+    function receiptPreviewHtml(bill, width) {
+      if (!window.NariusReceipt || typeof window.NariusReceipt.html !== 'function') return '';
+      return window.NariusReceipt.html(bill, { width });
+    }
+
+    // Build a standalone receipt document with the bill QR already inlined, so
+    // the print-preview window never shows a blank QR placeholder.
+    function receiptPrintHtmlWithQr(bill, width) {
+      if (!window.NariusPrint || typeof window.NariusPrint.receiptHtml !== 'function') return '';
+      let html = window.NariusPrint.receiptHtml(bill, null, { width });
+      if (bill.public_token && window.NariusQR) {
+        try {
+          const url = new URL('bill.html?token=' + encodeURIComponent(bill.public_token), location.href).href;
+          const data = window.NariusQR.toDataURL(url, {
+            margin: 1,
+            size: 560,
+            errorCorrectionLevel: 'M',
+            color: { dark: '#000000', light: '#FFFFFF' }
+          });
+          html = html.replace(
+            '<img data-bill-qr alt="QR code to view this bill">',
+            '<img data-bill-qr alt="QR code to view this bill" src="' + data + '">'
+          );
+        } catch (_) {}
+      }
+      return html;
+    }
+
+    // Reprinting an existing sale opens a size picker first. It re-renders the
+    // saved bill at 58mm or 80mm; it never creates a sale, payment or stock move.
+    async function reprintBill(bill) {
+      if (!window.NariusPrint || typeof window.NariusPrint.printReceipt !== 'function') {
+        return toast('The print module did not load. Reload the page and try again.', 'error');
+      }
+      let width = Number(bill.business_snapshot && bill.business_snapshot.receipt_width) === 58 ? 58 : 80;
+      const number = bill.bill_no != null ? bill.bill_no : bill.bill_number;
+      const token = tokenText(bill.token_no);
+
+      openModal(
+        '<div class="modal-head"><div><h2>Select Receipt Size</h2><p>Bill No. ' + esc(number) +
+        (token ? ' · Token ' + esc(token) : '') +
+        ' · reprinting keeps the original numbers and never creates a new sale.</p></div>' +
+        '<button type="button" class="icon-btn" data-modal-close aria-label="Close">' + window.nariusIcon('close', 18) + '</button></div>' +
+        '<div class="reprint-sizes" role="radiogroup" aria-label="Receipt size">' +
+        '<button type="button" class="reprint-size' + (width === 80 ? ' selected' : '') + '" data-size="80" role="radio" aria-checked="' + (width === 80) + '">' +
+        '<strong>80mm</strong><span>Thermal Printer</span><small>Standard counter receipt</small></button>' +
+        '<button type="button" class="reprint-size' + (width === 58 ? ' selected' : '') + '" data-size="58" role="radio" aria-checked="' + (width === 58) + '">' +
+        '<strong>58mm</strong><span>Thermal Printer</span><small>Compact handheld receipt</small></button>' +
+        '</div>' +
+        '<div class="reprint-preview-wrap">' +
+        '<div class="reprint-preview-label"><span>Preview</span><span id="reprint-preview-size">' + width + 'mm</span></div>' +
+        '<div class="reprint-preview" id="reprint-preview"></div></div>' +
+        '<p class="reprint-hint">Print opens the browser preview where you can choose the 58mm or 80mm printer. The bill data, Bill No. and Token stay exactly as saved.</p>' +
+        '<p class="form-error" id="reprint-error" hidden></p>' +
+        '<div class="modal-foot reprint-foot">' +
+        '<button type="button" class="btn btn-ghost" data-modal-close>Cancel</button>' +
+        '<button type="button" class="btn btn-outline" id="reprint-pdf">Download PDF</button>' +
+        '<button type="button" class="btn btn-outline" id="reprint-open">Print Preview</button>' +
+        '<button type="button" class="btn btn-primary" id="reprint-print">Print</button>' +
+        '</div>',
+        {
+          after: () => {
+            const preview = $('reprint-preview');
+            const sizeLabel = $('reprint-preview-size');
+            const setPreview = () => {
+              if (!preview) return;
+              preview.innerHTML = receiptPreviewHtml(bill, width) || '<p class="empty-state">Could not build the preview.</p>';
+              if (window.NariusReceipt && window.NariusReceipt.paintQr) {
+                try { window.NariusReceipt.paintQr(preview, bill.public_token); } catch (_) {}
+              }
+              preview.dataset.width = String(width);
+              if (sizeLabel) sizeLabel.textContent = width + 'mm';
+            };
+            document.querySelectorAll('.reprint-size').forEach((button) => {
+              button.addEventListener('click', () => {
+                width = Number(button.dataset.size) === 58 ? 58 : 80;
+                document.querySelectorAll('.reprint-size').forEach((el) => {
+                  const on = el === button;
+                  el.classList.toggle('selected', on);
+                  el.setAttribute('aria-checked', on ? 'true' : 'false');
+                });
+                setPreview();
+              });
+            });
+            setPreview();
+
+            $('reprint-open')?.addEventListener('click', () => {
+              const html = receiptPrintHtmlWithQr(bill, width);
+              if (!html) return toast('Could not build the preview.', 'error');
+              let win = null;
+              try {
+                const blob = new Blob([html], { type: 'text/html' });
+                const url = URL.createObjectURL(blob);
+                win = window.open(url, '_blank');
+                setTimeout(() => { try { URL.revokeObjectURL(url); } catch (_) {} }, 60000);
+              } catch (_) {
+                win = null;
+              }
+              if (!win) toast('Allow pop-ups to open the full print preview, or use Print.', 'info');
+            });
+
+            $('reprint-pdf')?.addEventListener('click', async (event) => {
+              if (typeof window.generatePDFInvoice !== 'function') {
+                return toast('PDF library did not load. Check your connection and reload.', 'error');
+              }
+              const button = event.currentTarget;
+              button.disabled = true;
+              button.textContent = 'Preparing…';
+              try {
+                await window.generatePDFInvoice(bill, { width });
+              } catch (error) {
+                toast('Could not create PDF: ' + error.message, 'error');
+              } finally {
+                button.disabled = false;
+                button.textContent = 'Download PDF';
+              }
+            });
+
+            $('reprint-print')?.addEventListener('click', async () => {
+              const button = $('reprint-print');
+              if (button) { button.disabled = true; button.textContent = 'Opening…'; }
+              try {
+                await setPrintStatus(bill.id, 'requested');
+              } catch (_) {}
+              const started = window.NariusPrint.printReceipt(bill, null, {
+                width,
+                onPrinted: async () => {
+                  try {
+                    await setPrintStatus(bill.id, 'printed');
+                  } catch (_) {}
+                  await load();
+                }
+              });
+              if (!started) {
+                if (button) { button.disabled = false; button.textContent = 'Print'; }
+                return toast('Another print is already open. Try again in a moment.', 'info');
+              }
+              closeModal();
+              await load();
+            });
+          }
+        }
+      );
+    }
 
     // ---------------------------------------------------------- audit log
     async function openHistory(bill) {
@@ -152,11 +388,47 @@
                 const action = audit.action === 'void' ? 'Cancelled' : 'Edited';
                 const before = Number(audit.old_data && audit.old_data.total_amount) || 0;
                 const after = Number(audit.new_data && audit.new_data.total_amount) || 0;
+                const performer = audit.user_id && window.getCurrentUser && window.getCurrentUser() &&
+                  audit.user_id === window.getCurrentUser().id
+                  ? (window.getCurrentUsername ? window.getCurrentUsername() : 'You')
+                  : 'Owner';
+
+                // Summarise the item-level change so the audit trail is readable
+                // without opening the raw JSON.
+                const itemKey = (item) => String(item.product_name || item.name || 'Item') +
+                  '|' + String(item.variant_name || '');
+                const beforeMap = {};
+                const afterMap = {};
+                ((audit.old_data && audit.old_data.items) || []).forEach((item) => {
+                  const key = itemKey(item);
+                  beforeMap[key] = beforeMap[key] || { name: String(item.product_name || item.name || 'Item'), qty: 0 };
+                  beforeMap[key].qty += Number(item.quantity) || 0;
+                });
+                ((audit.new_data && audit.new_data.items) || []).forEach((item) => {
+                  const key = itemKey(item);
+                  afterMap[key] = afterMap[key] || { name: String(item.product_name || item.name || 'Item'), qty: 0 };
+                  afterMap[key].qty += Number(item.quantity) || 0;
+                });
+                const changes = [];
+                Object.keys(beforeMap).forEach((key) => {
+                  const b = beforeMap[key];
+                  const a = afterMap[key];
+                  if (!a) changes.push('Removed ' + b.name + ' ×' + b.qty);
+                  else if (a.qty !== b.qty) changes.push(b.name + ' ×' + b.qty + ' → ×' + a.qty);
+                });
+                Object.keys(afterMap).forEach((key) => {
+                  if (!beforeMap[key]) changes.push('Added ' + afterMap[key].name + ' ×' + afterMap[key].qty);
+                });
+
                 return '<div class="audit-row">' +
                   '<div class="audit-head"><strong class="badge ' + (audit.action === 'void' ? 'badge-danger' : 'badge-warning') + '">' +
                   esc(action) + '</strong><span class="text-muted">' + dateTime(audit.created_at) + '</span></div>' +
                   '<p>' + (audit.reason ? 'Reason: ' + esc(audit.reason) : 'No reason recorded') + '</p>' +
-                  '<p class="text-muted">Total ' + money(before) + ' → ' + money(after) + '</p>' +
+                  (changes.length
+                    ? '<p class="text-muted">' + changes.slice(0, 6).map(esc).join(' · ') +
+                      (changes.length > 6 ? ' · +' + (changes.length - 6) + ' more' : '') + '</p>'
+                    : '') +
+                  '<p class="text-muted">Total ' + money(before) + ' → ' + money(after) + ' · by ' + esc(performer) + '</p>' +
                   '</div>';
               }).join('');
             } catch (error) {
@@ -176,8 +448,18 @@
       } catch (error) {
         return toast('Could not load bill: ' + error.message, 'error');
       }
-      const items = (full.items || []).map((item, index) => ({
-        index,
+
+      let catalog = null;
+      try {
+        catalog = await window.db.getCatalog();
+      } catch (_) {
+        catalog = null;
+      }
+      const products = (catalog && catalog.products) || [];
+
+      let keySeq = 0;
+      const items = (full.items || []).map((item) => ({
+        key: keySeq++,
         product_id: item.product_id || null,
         product_name: item.product_name || item.name || 'Item',
         variant_name: item.variant_name || null,
@@ -187,22 +469,88 @@
         unit_price: Number(item.unit_price) || 0,
         tax_rate: Number(item.tax_rate) || 0,
         addons_total: Number(item.addons_total) || 0,
-        addons: item.addons || []
+        addons: (item.addons || []).map((addon) => ({ ...addon }))
       }));
 
-      const itemRows = items.map((item) =>
-        '<tr data-item="' + item.index + '">' +
-        '<td><strong>' + esc(item.product_name) + '</strong>' +
+      const findProduct = (id) => products.find((product) => String(product.id) === String(id));
+
+      const availableAddons = (item) => {
+        const product = findProduct(item.product_id);
+        if (!product || !Array.isArray(product.addons)) return [];
+        const out = [];
+        product.addons.forEach((group) => {
+          (group.options || []).forEach((option) => {
+            out.push({
+              name: group.name,
+              option: option.name,
+              price: Number(option.price) || 0,
+              quantity: 1
+            });
+          });
+        });
+        return out;
+      };
+
+      const addonsTotal = (item) => (item.addons || [])
+        .reduce((sum, addon) => sum + (Number(addon.price) || 0) * (Number(addon.quantity) || 1), 0);
+
+      const productSelectHtml = (item) => {
+        const saved = item.product_id && !findProduct(item.product_id)
+          ? '<option value="__keep__" selected>' + esc(item.product_name) + ' (saved item)</option>'
+          : (!item.product_id ? '<option value="__keep__" selected>' + esc(item.product_name) + ' (custom)</option>' : '');
+        const options = products.map((product) =>
+          '<option value="' + esc(product.id) + '"' +
+          (String(product.id) === String(item.product_id) ? ' selected' : '') + '>' +
+          esc(product.name) + ' · ' + money(product.selling_price) + '</option>').join('');
+        return '<select class="table-input edit-product-select" data-product-select="' + item.key + '" aria-label="Product">' +
+          saved + options + '</select>';
+      };
+
+      const addonListHtml = (item) => {
+        if (!item.addons || !item.addons.length) return '<span class="text-muted">No add-ons</span>';
+        return '<div class="edit-addon-list">' + item.addons.map((addon, index) =>
+          '<span class="edit-addon-chip"><span>+ ' + esc(addon.option || addon.name || 'Add-on') +
+          (Number(addon.price) ? ' ' + money(addon.price) : '') +
+          (Number(addon.quantity) > 1 ? ' ×' + Number(addon.quantity) : '') +
+          '</span><button type="button" data-remove-addon="' + item.key + ':' + index +
+          '" aria-label="Remove add-on">×</button></span>').join('') + '</div>';
+      };
+
+      const addonPickerHtml = (item) => {
+        const list = availableAddons(item);
+        if (!list.length) return '';
+        return '<div class="edit-addon-add">' +
+          '<select data-addon-picker="' + item.key + '" aria-label="Add an add-on">' +
+          '<option value="">Add an add-on…</option>' +
+          list.map((addon, index) => '<option value="' + index + '">' +
+            esc(addon.name) + ' · ' + esc(addon.option) + ' +' + money(addon.price) + '</option>').join('') +
+          '</select>' +
+          '<button type="button" class="btn btn-outline btn-small" data-add-addon="' + item.key + '">Add</button>' +
+          '</div>';
+      };
+
+      const rowHtml = (item) =>
+        '<tr data-item="' + item.key + '">' +
+        '<td>' + productSelectHtml(item) +
         (item.variant_name ? '<br><span class="text-muted">' + esc(item.variant_name) + '</span>' : '') +
+        '<div class="edit-item-addons">' + addonListHtml(item) + '</div>' +
+        addonPickerHtml(item) +
         '</td>' +
         '<td><input type="number" class="table-input" data-qty min="1" step="1" value="' + item.quantity + '"></td>' +
         '<td><input type="number" class="table-input" data-price min="0" step="0.01" value="' + item.unit_price + '"></td>' +
         '<td class="text-right" data-line-total>' + money((item.unit_price + item.addons_total) * item.quantity) + '</td>' +
-        '</tr>').join('');
+        '<td class="text-right"><button type="button" class="btn btn-ghost btn-small" data-remove-item="' + item.key + '">Remove</button></td>' +
+        '</tr>';
+
+      const productOptions = products.length
+        ? products.map((product) =>
+          '<option value="' + esc(product.id) + '">' + esc(product.name) +
+          ' · ' + money(product.selling_price) + '</option>').join('')
+        : '<option value="">No products available</option>';
 
       openModal(
         '<div class="modal-head"><div><h2>Edit bill</h2><p>Bill No. ' +
-        esc(full.bill_no) + ' · changes are audited and update stock.</p></div>' +
+        esc(full.bill_no != null ? full.bill_no : full.bill_number) + ' · changes are audited, stock and payments are corrected.</p></div>' +
         '<button type="button" class="icon-btn" data-modal-close aria-label="Close">' + window.nariusIcon('close', 18) + '</button></div>' +
         '<div class="edit-bill-grid">' +
         '<div class="field"><label for="edit-phone">Customer phone</label>' +
@@ -225,22 +573,33 @@
         '<div class="field"><label for="edit-discount">Discount (₹)</label>' +
         '<input type="number" id="edit-discount" min="0" step="0.01" value="' + (Number(full.discount_amount) || 0) + '"></div>' +
         '</div>' +
+        (products.length
+          ? '<div class="edit-add-row"><div class="field grow"><label for="edit-add-product">Add a product</label>' +
+            '<select id="edit-add-product">' + productOptions + '</select></div>' +
+            '<button type="button" class="btn btn-outline" id="edit-add-item">Add item</button></div>'
+          : '') +
         '<div class="table-wrapper"><table class="data-table edit-items-table"><thead><tr>' +
-        '<th>Item</th><th>Qty</th><th>Unit price</th><th class="text-right">Line</th>' +
-        '</tr></thead><tbody>' + itemRows + '</tbody></table></div>' +
+        '<th>Item</th><th>Qty</th><th>Unit price</th><th class="text-right">Line</th><th></th>' +
+        '</tr></thead><tbody id="edit-items-body">' + items.map(rowHtml).join('') + '</tbody></table></div>' +
+        '<p class="edit-items-empty empty-state"' + (items.length ? ' hidden' : '') + '>Add at least one item before saving.</p>' +
         '<div class="edit-totals" id="edit-totals"></div>' +
-        '<div class="field mt-2"><label for="edit-reason">Reason for edit <span class="required">Required</span></label>' +
+        '<div class="field mt-2"><label for="edit-notes">Bill note <span class="optional">optional</span></label>' +
+        '<textarea id="edit-notes" rows="2" maxlength="300">' + esc(full.notes || '') + '</textarea></div>' +
+        '<div class="field"><label for="edit-reason">Reason for edit <span class="required">Required</span></label>' +
         '<input type="text" id="edit-reason" maxlength="160" placeholder="e.g. wrong quantity entered"></div>' +
         '<p class="form-error" id="edit-error" hidden></p>' +
         '<div class="modal-foot"><button type="button" class="btn btn-ghost" data-modal-close>Cancel</button>' +
         '<button type="button" class="btn btn-primary" id="edit-save">Save changes</button></div>',
         {
           after: () => {
+            const tbody = $('edit-items-body');
+            const emptyRow = document.querySelector('.edit-items-empty');
+
             const recalc = () => {
               let subtotal = 0;
               let tax = 0;
               items.forEach((item) => {
-                const row = document.querySelector('[data-item="' + item.index + '"]');
+                const row = tbody?.querySelector('[data-item="' + item.key + '"]');
                 if (!row) return;
                 item.quantity = Math.max(1, Number(row.querySelector('[data-qty]').value) || 1);
                 item.unit_price = Math.max(0, Number(row.querySelector('[data-price]').value) || 0);
@@ -259,16 +618,102 @@
                   '<div><span>Discount</span><span>-' + money(discount) + '</span></div>' +
                   '<div class="edit-total"><span>Total</span><span>' + money(total) + '</span></div>';
               }
+              if (emptyRow) emptyRow.hidden = items.length > 0;
               return { subtotal: round2(subtotal), tax: round2(tax), discount: round2(discount), total: round2(total) };
             };
 
-            document.querySelectorAll('#modal-root [data-qty], #modal-root [data-price], #edit-discount')
-              .forEach((input) => input.addEventListener('input', recalc));
+            const renderItems = () => {
+              if (!tbody) return;
+              tbody.innerHTML = items.map(rowHtml).join('');
+              recalc();
+            };
+
+            tbody?.addEventListener('input', (event) => {
+              if (event.target.matches('[data-qty], [data-price]')) recalc();
+            });
+
+            tbody?.addEventListener('click', (event) => {
+              const removeAddon = event.target.closest('[data-remove-addon]');
+              if (removeAddon) {
+                const parts = String(removeAddon.dataset.removeAddon || '').split(':');
+                const item = items.find((row) => String(row.key) === parts[0]);
+                if (item && item.addons) {
+                  item.addons.splice(Number(parts[1]), 1);
+                  item.addons_total = addonsTotal(item);
+                  renderItems();
+                }
+                return;
+              }
+              const addAddon = event.target.closest('[data-add-addon]');
+              if (addAddon) {
+                const item = items.find((row) => String(row.key) === addAddon.dataset.addAddon);
+                if (!item) return;
+                const picker = tbody?.querySelector('[data-addon-picker="' + item.key + '"]');
+                const index = Number(picker ? picker.value : -1);
+                const list = availableAddons(item);
+                if (Number.isInteger(index) && index >= 0 && list[index]) {
+                  item.addons = item.addons || [];
+                  item.addons.push({ ...list[index] });
+                  item.addons_total = addonsTotal(item);
+                  renderItems();
+                }
+                return;
+              }
+              const remove = event.target.closest('[data-remove-item]');
+              if (remove) {
+                const index = items.findIndex((row) => String(row.key) === remove.dataset.removeItem);
+                if (index >= 0) {
+                  items.splice(index, 1);
+                  renderItems();
+                }
+              }
+            });
+
+            tbody?.addEventListener('change', (event) => {
+              const select = event.target.closest('[data-product-select]');
+              if (!select) return;
+              const item = items.find((row) => String(row.key) === String(select.dataset.productSelect));
+              const product = findProduct(select.value);
+              if (!item || !product) return;
+              item.product_id = product.id || null;
+              item.product_name = product.name;
+              item.variant_name = null;
+              item.hsn_code = product.hsn_code || null;
+              item.unit = 'pcs';
+              item.unit_price = Number(product.selling_price) || 0;
+              item.tax_rate = Number(product.gst_rate) || 0;
+              item.addons = [];
+              item.addons_total = 0;
+              renderItems();
+            });
+
+            $('edit-add-item')?.addEventListener('click', () => {
+              const id = $('edit-add-product')?.value;
+              const product = products.find((row) => String(row.id) === String(id));
+              if (!product) return;
+              items.push({
+                key: keySeq++,
+                product_id: product.id || null,
+                product_name: product.name,
+                variant_name: null,
+                hsn_code: product.hsn_code || null,
+                unit: 'pcs',
+                quantity: 1,
+                unit_price: Number(product.selling_price) || 0,
+                tax_rate: Number(product.gst_rate) || 0,
+                addons_total: 0,
+                addons: []
+              });
+              renderItems();
+            });
+
+            $('edit-discount')?.addEventListener('input', recalc);
             recalc();
 
             $('edit-save')?.addEventListener('click', async () => {
               const reason = ($('edit-reason')?.value || '').trim();
               if (!reason) return formError('edit-error', 'Enter a reason for this change.');
+              if (!items.length) return formError('edit-error', 'A bill must keep at least one item.');
               const totals = recalc();
               const method = $('edit-method')?.value || 'cash';
               const phone = String($('edit-phone')?.value || '').replace(/\D/g, '').slice(-10);
@@ -282,6 +727,7 @@
                   customer_phone: phone || null,
                   order_type: $('edit-order-type')?.value === 'takeaway' ? 'takeaway' : 'dine_in',
                   table_no: $('edit-table')?.value.trim() || null,
+                  notes: ($('edit-notes')?.value || '').trim(),
                   edit_reason: reason,
                   subtotal: totals.subtotal,
                   tax_amount: totals.tax,
@@ -318,7 +764,7 @@
                   payments: totals.total > 0 ? [{ method, amount: totals.total }] : []
                 });
                 closeModal();
-                toast('Bill No. ' + full.bill_no + ' updated.', 'success');
+                toast('Bill No. ' + (full.bill_no != null ? full.bill_no : full.bill_number) + ' updated.', 'success');
                 await load();
               } catch (error) {
                 formError('edit-error', error.message || 'Could not update the bill.');
@@ -384,15 +830,17 @@
       }
 
       container.innerHTML = table(
-        ['Bill', 'Token', 'Date', 'Customer', 'Order', 'Amount', 'Payment', 'Status', ''],
+        ['Bill', 'Token', 'Date', 'Customer', 'Order', 'Amount', 'Payment', 'Bill status', 'Print status', ''],
         rows.map((bill) => {
           const number = bill.bill_no != null ? bill.bill_no : bill.bill_number;
           const token = tokenText(bill.token_no);
+          const printed = (bill.print_status || 'unprinted') === 'printed';
           const actions = '<div class="row-actions">' +
             (bill.public_token
               ? '<a class="btn btn-outline btn-small" href="bill.html?token=' + encodeURIComponent(bill.public_token) + '" target="_blank" rel="noopener">View</a>'
               : '') +
-            '<button class="btn btn-outline btn-small" data-print="' + esc(bill.id) + '">PDF</button>' +
+            '<button class="btn btn-outline btn-small" data-pdf="' + esc(bill.id) + '">PDF</button>' +
+            '<button class="btn btn-outline btn-small" data-reprint="' + esc(bill.id) + '">' + (printed ? 'Reprint' : 'Print') + '</button>' +
             (bill.voided_at ? '' : '<button class="btn btn-outline btn-small" data-edit="' + esc(bill.id) + '">Edit</button>') +
             '<button class="btn btn-ghost btn-small" data-history="' + esc(bill.id) + '">History</button>' +
             (bill.voided_at ? '' : '<button class="btn btn-danger btn-small" data-void="' + esc(bill.id) + '">Cancel</button>') +
@@ -411,13 +859,14 @@
             '<td>' + (bill.voided_at
               ? '<span class="badge badge-danger">Cancelled</span>'
               : badge(bill.payment_status)) + '</td>' +
+            '<td>' + printBadge(bill.print_status) + '</td>' +
             '<td>' + actions + '</td>' +
             '</tr>';
         })
       );
 
-      container.querySelectorAll('[data-print]').forEach((button) => {
-        button.addEventListener('click', () => withBill(button.dataset.print, async (bill) => {
+      container.querySelectorAll('[data-pdf]').forEach((button) => {
+        button.addEventListener('click', () => withBill(button.dataset.pdf, async (bill) => {
           if (typeof window.generatePDFInvoice !== 'function') {
             return toast('PDF library did not load. Check your connection and reload.', 'error');
           }
@@ -429,6 +878,9 @@
             toast('Could not create PDF: ' + error.message, 'error');
           }
         }));
+      });
+      container.querySelectorAll('[data-reprint]').forEach((button) => {
+        button.addEventListener('click', () => withBill(button.dataset.reprint, reprintBill));
       });
       container.querySelectorAll('[data-edit]').forEach((button) => {
         button.addEventListener('click', () => withBill(button.dataset.edit, openEdit));
@@ -453,11 +905,17 @@
       loading = true;
       if (container) container.innerHTML = empty('Loading…');
       try {
+        const range = rangeForFilters();
         const result = await window.db.getBillsPage({
           page,
           pageSize,
           search: search ? search.value : '',
-          status: statusSelect ? statusSelect.value : 'active'
+          status: statusSelect ? statusSelect.value : 'active',
+          startIso: range.startIso,
+          endIso: range.endIso,
+          payment: paymentSelect ? paymentSelect.value : '',
+          orderType: orderTypeSelect ? orderTypeSelect.value : '',
+          printStatus: printSelect ? printSelect.value : ''
         });
         rows = result.rows;
         total = result.total;
@@ -475,21 +933,26 @@
       }
     }
 
+    const reload = () => {
+      page = 1;
+      load();
+    };
+
     if (search) {
       search.addEventListener('input', () => {
         clearTimeout(searchTimer);
-        searchTimer = setTimeout(() => {
-          page = 1;
-          load();
-        }, 260);
+        searchTimer = setTimeout(reload, 260);
       });
     }
-    if (statusSelect) {
-      statusSelect.addEventListener('change', () => {
-        page = 1;
-        load();
-      });
-    }
+    [statusSelect, paymentSelect, orderTypeSelect, printSelect].forEach((select) => {
+      select?.addEventListener('change', reload);
+    });
+    presetSelect?.addEventListener('change', () => {
+      syncCustomRange();
+      reload();
+    });
+    fromInput?.addEventListener('change', reload);
+    toInput?.addEventListener('change', reload);
     $('sales-refresh')?.addEventListener('click', load);
     prev?.addEventListener('click', () => {
       if (page > 1) {
@@ -505,6 +968,39 @@
     });
 
     await load();
+
+    // Dashboard action links point at this page with ?bill=<id>&action=... so
+    // each shortcut opens the same audited modal used by the Sales History rows.
+    const params = new URLSearchParams(window.location.search);
+    const linkedBillId = params.get('bill');
+    const linkedAction = params.get('action');
+    if (linkedBillId && linkedAction) {
+      try {
+        const url = new URL(window.location.href);
+        url.searchParams.delete('bill');
+        url.searchParams.delete('action');
+        const qs = url.searchParams.toString();
+        window.history.replaceState({}, '', url.pathname + (qs ? '?' + qs : '') + url.hash);
+      } catch (_) {}
+      try {
+        const bill = await window.db.getBillFull(linkedBillId);
+        if (!bill) throw new Error('Bill not found.');
+        if (linkedAction === 'edit') await openEdit(bill);
+        else if (linkedAction === 'reprint') await reprintBill(bill);
+        else if (linkedAction === 'cancel') openVoid(bill);
+        else if (linkedAction === 'pdf') {
+          if (typeof window.generatePDFInvoice !== 'function') {
+            toast('PDF library did not load. Check your connection and reload.', 'error');
+          } else {
+            await window.generatePDFInvoice(bill, {
+              width: Number(bill.business_snapshot && bill.business_snapshot.receipt_width) === 58 ? 58 : 80
+            });
+          }
+        }
+      } catch (error) {
+        toast('Could not open bill: ' + error.message, 'error');
+      }
+    }
   }
 
   // -------------------------------------------------------------- customers
@@ -567,7 +1063,12 @@
 
       container.querySelectorAll('[data-delete]').forEach((button) => {
         button.addEventListener('click', async () => {
-          if (!window.confirm('Delete this customer? Their bills are kept but unlinked.')) return;
+          if (!(await confirmAction({
+            title: 'Delete customer?',
+            message: 'Their bills are kept but unlinked from this customer.',
+            confirmLabel: 'Delete customer',
+            danger: true
+          }))) return;
           try {
             await window.db.updateCustomer(button.dataset.delete, { name: '[deleted]', phone: null });
             toast('Customer removed.', 'success');
@@ -854,7 +1355,12 @@
 
       container.querySelectorAll('[data-remove]').forEach((button) => {
         button.addEventListener('click', async () => {
-          if (!window.confirm('Deactivate this product? Existing bills keep it.')) return;
+          if (!(await confirmAction({
+            title: 'Deactivate product?',
+            message: 'It disappears from billing, but existing bills keep its name and price.',
+            confirmLabel: 'Deactivate',
+            danger: true
+          }))) return;
           try {
             await window.db.deleteProduct(button.dataset.remove);
             toast('Product deactivated.', 'success');
@@ -880,7 +1386,13 @@
 
     $('p-category')?.addEventListener('change', async (event) => {
       if (event.target.value !== '__new') return;
-      const name = window.prompt('New category name');
+      const name = await promptAction({
+        title: 'New category',
+        message: 'Add a category without leaving the product form.',
+        label: 'Category name',
+        placeholder: 'e.g. Desserts',
+        confirmLabel: 'Add category'
+      });
       if (!name || !name.trim()) {
         fillCategorySelect();
         return;
@@ -1047,7 +1559,12 @@
 
       container.querySelectorAll('[data-untrack]').forEach((button) => {
         button.addEventListener('click', async () => {
-          if (!window.confirm('Stop tracking stock for this product?')) return;
+          if (!(await confirmAction({
+            title: 'Stop tracking stock?',
+            message: 'Stock counts for this product will no longer update with each sale.',
+            confirmLabel: 'Stop tracking',
+            danger: true
+          }))) return;
           try {
             await window.db.updateProduct(button.dataset.untrack, { track_inventory: false });
             toast('Stock tracking disabled.', 'success');
@@ -1090,7 +1607,12 @@
 
       container.querySelectorAll('[data-delete]').forEach((button) => {
         button.addEventListener('click', async () => {
-          if (!window.confirm('Delete this expense?')) return;
+          if (!(await confirmAction({
+            title: 'Delete expense?',
+            message: 'This expense record will be removed from reports.',
+            confirmLabel: 'Delete expense',
+            danger: true
+          }))) return;
           try {
             await window.db.deleteExpense(button.dataset.delete);
             toast('Expense deleted.', 'success');
@@ -2074,7 +2596,14 @@
 
     restoreBtn?.addEventListener('click', async () => {
       if (!pendingRestore) return;
-      const phrase = window.prompt('This merges the backup into the current database and downloads a safety copy first.\n\nType RESTORE to continue:');
+      const phrase = await promptAction({
+        title: 'Restore backup',
+        message: 'This merges the backup into the current database and downloads a safety copy first. Type RESTORE to continue.',
+        label: 'Confirmation',
+        placeholder: 'RESTORE',
+        confirmLabel: 'Restore',
+        maxlength: 20
+      });
       if (phrase !== 'RESTORE') return toast('Restore cancelled.', 'info');
       restoreBtn.disabled = true;
       restoreBtn.textContent = 'Restoring…';
@@ -2131,6 +2660,76 @@
     document.body.classList.remove('modal-open');
   }
 
+  // Promise-based confirm/prompt built on the app's own modal. These replace
+  // the browser's native dialogs, which look out of place and block the page.
+  function confirmAction(options) {
+    const opts = options || {};
+    return new Promise((resolve) => {
+      let settled = false;
+      const finish = (value) => {
+        if (settled) return;
+        settled = true;
+        closeModal();
+        resolve(value);
+      };
+      openModal(
+        '<div class="modal-head"><div><h2>' + esc(opts.title || 'Please confirm') + '</h2>' +
+        (opts.message ? '<p>' + esc(opts.message) + '</p>' : '') + '</div></div>' +
+        '<div class="modal-foot"><button type="button" class="btn btn-ghost" id="confirm-cancel">' +
+        esc(opts.cancelLabel || 'Cancel') + '</button>' +
+        '<button type="button" class="btn ' + (opts.danger ? 'btn-danger' : 'btn-primary') + '" id="confirm-ok">' +
+        esc(opts.confirmLabel || 'Confirm') + '</button></div>',
+        {
+          after: (root) => {
+            root.querySelector('.modal-backdrop')?.addEventListener('click', () => finish(false));
+            root.querySelector('#confirm-cancel')?.addEventListener('click', () => finish(false));
+            root.querySelector('#confirm-ok')?.addEventListener('click', () => finish(true));
+            root.querySelector('#confirm-ok')?.focus();
+          }
+        }
+      );
+    });
+  }
+
+  function promptAction(options) {
+    const opts = options || {};
+    return new Promise((resolve) => {
+      let settled = false;
+      const finish = (value) => {
+        if (settled) return;
+        settled = true;
+        closeModal();
+        resolve(value);
+      };
+      openModal(
+        '<div class="modal-head"><div><h2>' + esc(opts.title || 'Enter a value') + '</h2>' +
+        (opts.message ? '<p>' + esc(opts.message) + '</p>' : '') + '</div></div>' +
+        '<div class="field"><label for="prompt-value">' + esc(opts.label || 'Value') + '</label>' +
+        '<input type="text" id="prompt-value" maxlength="' + (Number(opts.maxlength) || 120) + '"' +
+        ' value="' + esc(opts.value || '') + '" placeholder="' + esc(opts.placeholder || '') + '"></div>' +
+        '<div class="modal-foot"><button type="button" class="btn btn-ghost" id="prompt-cancel">Cancel</button>' +
+        '<button type="button" class="btn btn-primary" id="prompt-ok">' + esc(opts.confirmLabel || 'Save') + '</button></div>',
+        {
+          after: (root) => {
+            const input = root.querySelector('#prompt-value');
+            const submit = () => finish(input ? input.value : '');
+            root.querySelector('.modal-backdrop')?.addEventListener('click', () => finish(null));
+            root.querySelector('#prompt-cancel')?.addEventListener('click', () => finish(null));
+            root.querySelector('#prompt-ok')?.addEventListener('click', submit);
+            input?.addEventListener('keydown', (event) => {
+              if (event.key === 'Enter') {
+                event.preventDefault();
+                submit();
+              }
+            });
+            input?.focus();
+            input?.select();
+          }
+        }
+      );
+    });
+  }
+
   async function settingsPage() {
     // ------------------------------------------------------------ sounds
     const soundApi = window.NariusSounds;
@@ -2180,10 +2779,11 @@
           show_qr: true,
           receipt_width: $('receipt-width-input').value || '80',
           cafe_menu_url: menuUrl || '',
+          qr_caption: ($('qr-caption-input')?.value || '').trim() || 'Scan to view Bill and Menu',
           receipt_printer_label: ($('receipt-printer-input')?.value || '').trim(),
           kot_printer_label: ($('kot-printer-input')?.value || '').trim()
         });
-        toast('Billing preferences saved.', 'success');
+        toast('Billing preferences saved. The new QR caption applies to new bills only.', 'success');
       } catch (error) {
         toast('Could not save preferences: ' + error.message, 'error');
       }
@@ -2288,6 +2888,7 @@
     if ($('allow-walkin-input')) $('allow-walkin-input').checked = profile.allow_walkin !== false;
     if ($('show-qr-input')) $('show-qr-input').checked = true;
     fill('cafe-menu-url-input', profile.cafe_menu_url || '');
+    fill('qr-caption-input', profile.qr_caption || 'Scan to view Bill and Menu');
     fill('receipt-printer-input', profile.receipt_printer_label || '');
     fill('kot-printer-input', profile.kot_printer_label || '');
 
@@ -2332,7 +2933,12 @@
     });
 
     $('logo-remove')?.addEventListener('click', async () => {
-      if (!window.confirm('Remove the business logo?')) return;
+      if (!(await confirmAction({
+        title: 'Remove business logo?',
+        message: 'New bills will print without a logo. Existing bills keep their saved logo.',
+        confirmLabel: 'Remove logo',
+        danger: true
+      }))) return;
       try {
         await window.db.removeLogo();
         setLogo(null);
@@ -2426,18 +3032,121 @@
     if ($('total-purchases')) $('total-purchases').textContent = money(customer.total_purchases);
     if ($('outstanding-balance')) $('outstanding-balance').textContent = money(customer.outstanding_balance);
 
-    const bills = await window.db.getBillsByCustomer(customerId, 200);
+    let bills = [];
+    try {
+      bills = await window.db.getBillsByCustomer(customerId, 200);
+    } catch (error) {
+      if (container) container.innerHTML = empty('Could not load purchase history: ' + error.message);
+      return;
+    }
+
+    const active = bills.filter((bill) => !bill.voided_at);
+    const ids = bills.map((bill) => bill.id).filter(Boolean);
+    let items = [];
+    try {
+      items = ids.length ? await window.db.getBillItemsForBills(ids) : [];
+    } catch (_) {
+      items = [];
+    }
+    const itemsByBill = {};
+    items.forEach((item) => {
+      (itemsByBill[item.bill_id] = itemsByBill[item.bill_id] || []).push(item);
+    });
+
+    if ($('customer-bill-count')) $('customer-bill-count').textContent = String(active.length);
+    if ($('customer-last-visit')) {
+      $('customer-last-visit').textContent = active.length
+        ? dateTime(active[0].created_at || active[0].bill_date)
+        : 'No visits yet';
+    }
+
+    const withFullBill = async (id, callback) => {
+      try {
+        const bill = await window.db.getBillFull(id);
+        if (!bill) throw new Error('Bill not found.');
+        await callback(bill);
+      } catch (error) {
+        toast('Could not load bill: ' + error.message, 'error');
+      }
+    };
+
+    async function reprint(bill) {
+      if (!window.NariusPrint || typeof window.NariusPrint.printReceipt !== 'function') {
+        return toast('The print module did not load. Reload the page and try again.', 'error');
+      }
+      const width = Number(bill.business_snapshot && bill.business_snapshot.receipt_width) || 80;
+      try { await window.db.setBillPrintStatus(bill.id, 'requested'); } catch (_) {}
+      const started = window.NariusPrint.printReceipt(bill, null, {
+        width,
+        onPrinted: () => { window.db.setBillPrintStatus(bill.id, 'printed').catch(() => {}); }
+      });
+      if (!started) toast('Another print is already open. Try again in a moment.', 'info');
+      else toast('Receipt sent to the print dialog.', 'success');
+    }
 
     if (!container) return;
     container.innerHTML = bills.length
-      ? table(['Bill No.', 'Date', 'Amount', 'Status', ''], bills.map((b) =>
-          '<tr><td>' + esc(b.bill_no != null ? b.bill_no : b.bill_number) + '</td><td>' +
-          new Date(b.created_at || b.bill_date).toLocaleDateString('en-IN') +
-          '</td><td>' + money(b.total_amount) + '</td><td>' + badge(b.payment_status) + '</td>' +
-          '<td class="text-right">' + (b.public_token
-            ? '<a class="btn btn-outline btn-small" href="bill.html?token=' + encodeURIComponent(b.public_token) + '" target="_blank" rel="noopener">View</a>'
-            : '') + '</td></tr>'))
+      ? table(
+        ['Bill', 'Token', 'Date', 'Items', 'Amount', 'Payment', 'Status', 'Print', ''],
+        bills.map((bill) => {
+          const billItems = itemsByBill[bill.id] || [];
+          const itemText = billItems.length
+            ? billItems.map((item) => esc(item.product_name || 'Item') + ' ×' + (Number(item.quantity) || 1)).join(', ')
+            : '<span class="text-muted">No item detail</span>';
+          return '<tr class="' + (bill.voided_at ? 'row-voided' : '') + '">' +
+            '<td><strong>#' + esc(bill.bill_no != null ? bill.bill_no : bill.bill_number) + '</strong></td>' +
+            '<td>' + (bill.token_no != null ? '<span class="token-badge">' + esc(tokenText(bill.token_no)) + '</span>' : '<span class="text-muted">—</span>') + '</td>' +
+            '<td>' + dateTime(bill.created_at || bill.bill_date) + '</td>' +
+            '<td class="customer-item-cell">' + itemText + '</td>' +
+            '<td>' + money(bill.total_amount) + '</td>' +
+            '<td>' + esc(paymentLabel(bill.payment_method)) + '</td>' +
+            '<td>' + (bill.voided_at ? '<span class="badge badge-danger">Cancelled</span>' : badge(bill.payment_status)) + '</td>' +
+            '<td>' + printBadgeLocal(bill.print_status) + '</td>' +
+            '<td class="text-right"><div class="row-actions">' +
+            (bill.public_token
+              ? '<a class="btn btn-outline btn-small" href="bill.html?token=' + encodeURIComponent(bill.public_token) + '" target="_blank" rel="noopener">View</a>'
+              : '') +
+            '<button class="btn btn-outline btn-small" data-cust-pdf="' + esc(bill.id) + '">PDF</button>' +
+            '<button class="btn btn-outline btn-small" data-cust-reprint="' + esc(bill.id) + '">' +
+            ((bill.print_status || '') === 'printed' ? 'Reprint' : 'Print') + '</button>' +
+            '</div></td></tr>';
+        })
+      )
       : empty('No bills for this customer yet.');
+
+    container.querySelectorAll('[data-cust-pdf]').forEach((button) => {
+      button.addEventListener('click', () => withFullBill(button.dataset.custPdf, async (bill) => {
+        if (typeof window.generatePDFInvoice !== 'function') {
+          return toast('PDF library did not load. Check your connection and reload.', 'error');
+        }
+        try {
+          await window.generatePDFInvoice(bill, {
+            width: Number(bill.business_snapshot && bill.business_snapshot.receipt_width) || 80
+          });
+        } catch (error) {
+          toast('Could not create PDF: ' + error.message, 'error');
+        }
+      }));
+    });
+
+    container.querySelectorAll('[data-cust-reprint]').forEach((button) => {
+      button.addEventListener('click', () => withFullBill(button.dataset.custReprint, reprint));
+    });
+  }
+
+  function printBadgeLocal(status) {
+    const value = status || 'unprinted';
+    const labels = {
+      unprinted: 'Unprinted',
+      saved: 'Saved · unprinted',
+      requested: 'Print requested',
+      printed: 'Printed'
+    };
+    const cls = value === 'printed' ? 'badge-success'
+      : value === 'requested' ? 'badge-warning'
+      : value === 'saved' ? 'badge-info'
+      : 'badge-completed';
+    return '<span class="badge ' + cls + '">' + esc(labels[value] || value) + '</span>';
   }
 
   // --------------------------------------------------------------- invoice

@@ -60,6 +60,14 @@
             <div class="stat-icon" data-icon="alert" data-icon-size="22"></div>
             <div class="stat-info"><h3 id="outstanding-balance">₹0.00</h3><span>Outstanding</span></div>
           </div>
+          <div class="stat-card">
+            <div class="stat-icon" data-icon="sales" data-icon-size="22"></div>
+            <div class="stat-info"><h3 id="customer-bill-count">0</h3><span>Bills</span></div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-icon" data-icon="orders" data-icon-size="22"></div>
+            <div class="stat-info"><h3 id="customer-last-visit">—</h3><span>Last Visit</span></div>
+          </div>
         </div>
 
         <div class="card">
@@ -72,10 +80,16 @@
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <script src="js/qrcode.min.js"></script>
+  <script src="js/qr.js"></script>
   <script src="js/supabase-client.js"></script>
   <script src="js/login.js"></script>
   <script src="js/icons.js"></script>
   <script src="js/db.js"></script>
+  <script src="js/receipt.js"></script>
+  <script src="js/pdf-generator.js"></script>
+  <script src="js/print.js"></script>
   <script src="js/pages.js"></script>
   <script src="js/pwa.js"></script>
 </body>

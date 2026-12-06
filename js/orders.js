@@ -47,6 +47,42 @@
     return Number.isFinite(n) ? String(Math.trunc(n)).padStart(3, '0') : String(value);
   }
 
+  // Small in-app confirmation so removing an order never opens a browser
+  // dialog. The order is operational only; no bill or payment exists yet.
+  function confirmRemove() {
+    return new Promise((resolve) => {
+      let root = $('modal-root');
+      if (!root) {
+        root = document.createElement('div');
+        root.className = 'modal-root';
+        root.id = 'modal-root';
+        root.hidden = true;
+        document.body.appendChild(root);
+      }
+      let settled = false;
+      const finish = (value) => {
+        if (settled) return;
+        settled = true;
+        root.hidden = true;
+        root.innerHTML = '';
+        document.body.classList.remove('modal-open');
+        resolve(value);
+      };
+      root.innerHTML = '<div class="modal-backdrop" data-dismiss></div>' +
+        '<div class="modal-card" role="dialog" aria-modal="true">' +
+        '<div class="modal-head"><div><h2>Remove this order?</h2>' +
+        '<p>Its items will be discarded. No bill, payment or revenue exists for it yet.</p></div></div>' +
+        '<div class="modal-foot"><button type="button" class="btn btn-ghost" id="order-cancel">Keep order</button>' +
+        '<button type="button" class="btn btn-danger" id="order-confirm">Remove order</button></div></div>';
+      root.hidden = false;
+      document.body.classList.add('modal-open');
+      root.querySelector('[data-dismiss]')?.addEventListener('click', () => finish(false));
+      root.querySelector('#order-cancel')?.addEventListener('click', () => finish(false));
+      root.querySelector('#order-confirm')?.addEventListener('click', () => finish(true));
+      root.querySelector('#order-confirm')?.focus();
+    });
+  }
+
   function render(term) {
     const wrap = $('orders-list');
     if (!wrap) return;
@@ -89,7 +125,7 @@
 
     wrap.querySelectorAll('[data-remove]').forEach((button) => {
       button.addEventListener('click', async () => {
-        if (!window.confirm('Remove this order? Its items will be discarded. This cannot be undone.')) return;
+        if (!(await confirmRemove())) return;
         try {
           await window.db.deleteOrder(button.dataset.remove);
           toast('Order removed.', 'success');

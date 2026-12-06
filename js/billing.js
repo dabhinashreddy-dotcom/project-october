@@ -550,6 +550,40 @@
     document.body.classList.remove('modal-open');
   }
 
+  // Promise-based confirmation modal. Replaces window.confirm so destructive
+  // POS actions look and behave like the rest of the app on mobile too.
+  function confirmDialog(options) {
+    const opts = options || {};
+    return new Promise((resolve) => {
+      let settled = false;
+      const finish = (value) => {
+        if (settled) return;
+        settled = true;
+        closeModal();
+        resolve(value);
+      };
+      openModal(
+        '<div class="modal-head"><div><h2>' + esc(opts.title || 'Please confirm') + '</h2>' +
+        '<p>' + esc(opts.message || '') + '</p></div>' +
+        '<button type="button" class="icon-btn" data-modal-close aria-label="Close">' + window.nariusIcon('close', 18) + '</button></div>' +
+        (opts.detail ? '<div class="' + (opts.danger ? 'danger-panel' : 'notice-strip') + '">' + opts.detail + '</div>' : '') +
+        '<div class="modal-foot"><button type="button" class="btn btn-ghost" id="confirm-cancel">' +
+        esc(opts.cancelLabel || 'Cancel') + '</button>' +
+        '<button type="button" class="btn ' + (opts.danger ? 'btn-danger' : 'btn-primary') + '" id="confirm-ok">' +
+        esc(opts.confirmLabel || 'Confirm') + '</button></div>',
+        {
+          after: (root) => {
+            root.querySelectorAll('[data-modal-close]').forEach((el) => {
+              el.addEventListener('click', () => finish(false));
+            });
+            root.querySelector('#confirm-cancel')?.addEventListener('click', () => finish(false));
+            root.querySelector('#confirm-ok')?.addEventListener('click', () => finish(true));
+          }
+        }
+      );
+    });
+  }
+
   function addonGroupsHtml(groups, selected) {
     if (!groups || !groups.length) {
       return '<p class="addon-empty">No add-ons for this product.</p>';
@@ -561,7 +595,8 @@
         return '<button type="button" class="addon-option' + (isOn ? ' active' : '') + '"' +
           ' data-group="' + esc(group.id) + '" data-group-name="' + esc(group.name) + '"' +
           ' data-option="' + esc(option.id) + '" data-option-name="' + esc(option.name) + '"' +
-          ' data-price="' + Number(option.price) + '" data-single="' + (group.selection_type === 'single' ? '1' : '0') + '">' +
+          ' data-price="' + Number(option.price) + '" data-single="' + (group.selection_type === 'single' ? '1' : '0') + '"' +
+          ' aria-pressed="' + (isOn ? 'true' : 'false') + '">' +
           '<span>' + esc(option.name) + '</span><strong>+' + money(option.price) + '</strong></button>';
       }).join('');
       return '<div class="addon-group"><h3>' + esc(group.name) +
@@ -580,13 +615,14 @@
         ? variants.find((v) => v.name === line.variant_name) || variants[0]
         : variants[0];
     }
+    let qty = line ? Math.max(1, Number(line.qty) || 1) : 1;
     const selected = new Map();
     (line ? line.addons || [] : []).forEach((a) => {
-      selected.set(a.addon_id + '|' + (a.option_id || a.option || ''), a);
+      selected.set((a.addon_id || a.name || '') + '|' + (a.option_id || a.option || ''), a);
     });
 
     const variantHtml = variants.length
-      ? '<div class="variant-block compact"><span class="modal-label">Size</span><div class="variant-list inline">' +
+      ? '<div class="variant-block compact"><span class="modal-label">Size / variant</span><div class="variant-list inline">' +
         variants.map((v, index) =>
           '<button type="button" class="variant-option' + (v === variant ? ' active' : '') + '" data-variant="' + index + '">' +
           '<span>' + esc(v.name) + '</span><strong>' + money(v.price) + '</strong></button>').join('') +
@@ -594,28 +630,52 @@
       : '';
 
     openModal(
-      '<div class="modal-head"><div><h2>' + esc(product.name) + '</h2>' +
-      '<p>' + esc(product.category_name || '') + '</p></div>' +
+      '<div class="modal-head product-modal-head"><div>' +
+      '<span class="modal-eyebrow">' + (editing ? 'Edit item' : 'Customise item') + '</span>' +
+      '<h2>' + esc(product.name) + '</h2>' +
+      '<p class="product-modal-price">Base price <strong id="modal-base-price">' + money(variant ? variant.price : product.selling_price) + '</strong>' +
+      (product.category_name ? ' · ' + esc(product.category_name) : '') + '</p></div>' +
       '<button type="button" class="icon-btn" data-modal-close aria-label="Close">' + window.nariusIcon('close', 18) + '</button></div>' +
       variantHtml +
       '<div class="addon-groups" id="product-addon-groups">' + addonGroupsHtml(groups, selected) + '</div>' +
-      '<div class="field mt-2"><label for="line-note">Kitchen instruction</label>' +
+      '<div class="modal-item-grid">' +
+      '<div class="modal-qty"><span class="modal-label">Quantity</span>' +
+      '<div class="qty-control modal-qty-control">' +
+      '<button type="button" id="modal-qty-dec" aria-label="Decrease quantity">' + window.nariusIcon('minus', 14) + '</button>' +
+      '<span id="modal-qty-value">' + qty + '</span>' +
+      '<button type="button" id="modal-qty-inc" aria-label="Increase quantity">' + window.nariusIcon('plus', 14) + '</button>' +
+      '</div></div>' +
+      '<div class="field modal-note-field"><label for="line-note">Kitchen instruction <span class="optional">optional</span></label>' +
       '<input type="text" id="line-note" maxlength="120" placeholder="e.g. no chocolate sauce" value="' + esc(line ? line.note || '' : '') + '"></div>' +
-      '<div class="modal-price-row"><span>Line total</span><strong id="modal-line-total">₹0.00</strong></div>' +
+      '</div>' +
+      '<div class="modal-price-row"><span>Line total <small id="modal-selection-summary">No add-ons selected</small></span><strong id="modal-line-total">₹0.00</strong></div>' +
       '<div class="modal-foot">' +
       '<button type="button" class="btn btn-ghost" data-modal-close>Cancel</button>' +
-      (groups.length && !editing ? '<button type="button" class="btn btn-outline" id="skip-addons">Skip add-ons</button>' : '') +
+      (groups.length ? '<button type="button" class="btn btn-outline" id="skip-addons">' + (editing ? 'Remove add-ons' : 'Skip add-ons') + '</button>' : '') +
       '<button type="button" class="btn btn-primary" id="add-to-order">' + (editing ? 'Update item' : 'Add to Order') + '</button>' +
       '</div>',
       {
         after: (root) => {
           const totalEl = root.querySelector('#modal-line-total');
-          const qty = line ? Number(line.qty) || 1 : 1;
+          const baseEl = root.querySelector('#modal-base-price');
+          const qtyEl = root.querySelector('#modal-qty-value');
+          const summaryEl = root.querySelector('#modal-selection-summary');
+          const commitButton = root.querySelector('#add-to-order');
+          let committing = false;
+
           const recalc = () => {
             const unit = variant ? Number(variant.price) : Number(product.selling_price) || 0;
             const addonsTotal = Array.from(selected.values())
               .reduce((sum, a) => sum + (Number(a.price) || 0), 0);
+            if (baseEl) baseEl.textContent = money(unit);
+            if (qtyEl) qtyEl.textContent = String(qty);
             if (totalEl) totalEl.textContent = money((unit + addonsTotal) * qty);
+            if (summaryEl) {
+              const chosen = Array.from(selected.values());
+              summaryEl.textContent = chosen.length
+                ? chosen.map((a) => a.option || a.name).join(' · ')
+                : (groups.length ? 'No add-ons selected' : 'No add-ons available');
+            }
           };
 
           root.querySelectorAll('[data-variant]').forEach((button) => {
@@ -633,6 +693,7 @@
               if (selected.has(key)) {
                 selected.delete(key);
                 button.classList.remove('active');
+                button.setAttribute('aria-pressed', 'false');
                 recalc();
                 return;
               }
@@ -640,6 +701,7 @@
                 root.querySelectorAll('.addon-option[data-group="' + CSS.escape(button.dataset.group) + '"]').forEach((other) => {
                   selected.delete(other.dataset.group + '|' + other.dataset.option);
                   other.classList.remove('active');
+                  other.setAttribute('aria-pressed', 'false');
                 });
               }
               selected.set(key, {
@@ -650,17 +712,34 @@
                 price: Number(button.dataset.price) || 0
               });
               button.classList.add('active');
+              button.setAttribute('aria-pressed', 'true');
               recalc();
             });
           });
 
+          root.querySelector('#modal-qty-inc')?.addEventListener('click', () => {
+            qty = Math.min(99, qty + 1);
+            recalc();
+          });
+          root.querySelector('#modal-qty-dec')?.addEventListener('click', () => {
+            qty = Math.max(1, qty - 1);
+            recalc();
+          });
+
           const commit = (withAddons) => {
+            if (committing) return;
+            committing = true;
+            if (commitButton) {
+              commitButton.disabled = true;
+              commitButton.textContent = editing ? 'Updating…' : 'Adding…';
+            }
             const note = (root.querySelector('#line-note')?.value || '').trim();
             const addons = withAddons ? Array.from(selected.values()) : [];
             if (editing) {
               updateLine(line.line_id, (row) => {
                 row.variant_name = variant ? variant.name : null;
                 row.unit_price = variant ? Number(variant.price) : Number(product.selling_price) || 0;
+                row.qty = qty;
                 row.addons = addons;
                 row.addons_total = addons.reduce((sum, a) => sum + (Number(a.price) || 0), 0);
                 row.note = note;
@@ -674,7 +753,7 @@
             closeModal();
           };
 
-          root.querySelector('#add-to-order')?.addEventListener('click', () => commit(true));
+          commitButton?.addEventListener('click', () => commit(true));
           root.querySelector('#skip-addons')?.addEventListener('click', () => commit(false));
           recalc();
         }
@@ -726,7 +805,14 @@
             });
             list.querySelectorAll('[data-remove-order]').forEach((button) => {
               button.addEventListener('click', async () => {
-                if (!window.confirm('Remove this held order? Its items will be discarded.')) return;
+                const remove = await confirmDialog({
+                  title: 'Remove held order?',
+                  message: 'Its items will be discarded. Financial records are not affected because no bill exists yet.',
+                  confirmLabel: 'Remove order',
+                  cancelLabel: 'Keep order',
+                  danger: true
+                });
+                if (!remove) return;
                 try {
                   await window.db.deleteOrder(button.dataset.removeOrder);
                   toast('Held order removed.', 'success');
@@ -767,9 +853,12 @@
     }
     box.innerHTML = customers.map((c) =>
       '<button type="button" class="suggestion" data-customer="' + esc(c.id) + '">' +
-      '<span class="suggestion-name">' + esc(c.name || 'Unnamed') + '</span>' +
+      '<span class="suggestion-name">' + esc(c.name || 'Unnamed') +
+      (c.id ? '<span class="suggestion-tag">Existing</span>' : '') + '</span>' +
       '<span class="suggestion-meta">' + esc(c.phone || 'No phone') +
-      (Number(c.total_purchases) ? ' · ' + money(c.total_purchases) : '') + '</span></button>').join('');
+      (Number(c.total_purchases) ? ' · ' + money(c.total_purchases) + ' lifetime' : '') +
+      (Number(c.outstanding_balance) > 0 ? ' · Due ' + money(c.outstanding_balance) : '') +
+      '</span></button>').join('');
     box.hidden = false;
     box.querySelectorAll('[data-customer]').forEach((button) => {
       button.addEventListener('click', () => {
@@ -969,7 +1058,16 @@
   }
 
   async function resumeOrder(orderId) {
-    if (state.cart.length && !window.confirm('Discard the current cart and resume the held order?')) return;
+    if (state.cart.length) {
+      const discard = await confirmDialog({
+        title: 'Resume held order?',
+        message: 'The current cart will be discarded and replaced by the held order.',
+        confirmLabel: 'Resume order',
+        cancelLabel: 'Keep current cart',
+        danger: true
+      });
+      if (!discard) return;
+    }
     try {
       const order = await window.db.getOrder(orderId);
       if (!order) throw new Error('Order not found.');
@@ -1206,6 +1304,7 @@
         default_tax_rate: Number(profile.default_tax_rate) || 0,
         apply_default_tax: profile.apply_default_tax === true,
         bill_footer: 'Powered via NARIUS By Abhinash',
+        qr_caption: String(profile.qr_caption || '').trim() || 'Scan to view Bill and Menu',
         receipt_width: Number(profile.receipt_width) || 80,
         // Compulsory secure QR on every bill, regardless of legacy settings.
         show_qr: true
@@ -1247,7 +1346,63 @@
     return true;
   }
 
-  async function generateBill() {
+  // --------------------------------------------------------- bill finalize
+  // Save   → finalised bill, marked SAVED · UNPRINTED, no print dialog.
+  // Generate → same bill, marked print requested, then printed once the
+  //            browser print flow starts.
+  // Both are idempotent: the atomic create is keyed by client_token, and the
+  // print status is only ever applied to the bill returned by that one call.
+
+  const PRINT_LABELS = {
+    unprinted: 'Unprinted',
+    saved: 'Saved · unprinted',
+    requested: 'Print requested',
+    printed: 'Printed'
+  };
+
+  function printStatusText(bill) {
+    const status = (bill && bill.print_status) || 'unprinted';
+    return PRINT_LABELS[status] || status;
+  }
+
+  function renderSuccessStatus(bill) {
+    const el = $('success-status');
+    if (!el) return;
+    el.textContent = printStatusText(bill);
+    el.dataset.status = (bill && bill.print_status) || 'unprinted';
+  }
+
+  async function markBillPrinted(bill) {
+    if (!bill || !bill.id) return;
+    try {
+      await window.db.setBillPrintStatus(bill.id, 'printed');
+      bill.print_status = 'printed';
+      bill.printed_at = new Date().toISOString();
+      if (state.lastBill && state.lastBill.id === bill.id) renderSuccessStatus(state.lastBill);
+    } catch (_) {}
+  }
+
+  // Starts the receipt print and flips the bill to "printed" only once the
+  // print flow has actually been launched. A locked/failed print keeps the
+  // bill at "print requested" so it shows up as pending in Sales History.
+  function startBillPrint(bill) {
+    const width = Number(state.profile && state.profile.receipt_width) || 80;
+    if (window.NariusPrint && window.NariusPrint.printReceipt) {
+      const started = window.NariusPrint.printReceipt(bill, state.profile, {
+        width,
+        onPrinted: () => markBillPrinted(bill)
+      });
+      if (started) return true;
+    }
+    // No direct print support: the customer bill page prints itself.
+    if (bill.public_token) {
+      window.open('bill.html?token=' + encodeURIComponent(bill.public_token) + '&print=1', '_blank');
+    }
+    return false;
+  }
+
+  async function finalizeBill(mode) {
+    const wantsPrint = mode === 'generate';
     if (state.busy || state.locked) return;
     error('');
 
@@ -1264,12 +1419,14 @@
     }
 
     state.busy = true;
-    const button = $('generate-bill-btn');
+    const button = wantsPrint ? $('generate-bill-btn') : $('save-order-btn');
+    const originalLabel = button ? button.innerHTML : '';
     if (button) {
       button.disabled = true;
-      button.dataset.label = button.innerHTML;
-      button.textContent = 'Saving bill…';
+      button.textContent = wantsPrint ? 'Preparing bill…' : 'Saving bill…';
     }
+    const generateButton = $('generate-bill-btn');
+    if (generateButton) generateButton.disabled = true;
 
     try {
       // Every bill belongs to an order so the token is stored once and can be
@@ -1277,84 +1434,96 @@
       const order = await persistOrder('open', true);
       const payload = buildPayload(totals, order);
       const bill = await window.db.createBillAtomic(payload);
+
+      // Print status is descriptive only and never touches totals, stock or
+      // payments. It is applied after create so a retry can never create a
+      // second bill or downgrade a bill that is already printed.
+      const nextStatus = wantsPrint ? 'requested' : 'saved';
+      try {
+        await window.db.setBillPrintStatus(bill.id, nextStatus);
+        bill.print_status = nextStatus;
+      } catch (_) {
+        bill.print_status = bill.print_status || nextStatus;
+      }
+
       state.lastBill = bill;
       state.orderStatus = 'billed';
       state.locked = true;
       if (bill.token_no != null) state.tokenNo = bill.token_no;
       if (bill.business_date) state.businessDate = bill.business_date;
-      showSuccess(bill);
+      showSuccess(bill, wantsPrint);
       refreshNextBill();
       refreshHeldCount();
 
       // Success-only printer sound; never played on a failed save.
       if (window.NariusSounds) window.NariusSounds.playBillPrinter();
 
-      // Auto-print the customer receipt once the bill is safely stored.
-      try {
-        if (window.NariusPrint && window.NariusPrint.printReceipt) {
-          window.NariusPrint.printReceipt(bill, state.profile, {
-            width: Number(state.profile && state.profile.receipt_width) || 80
-          });
-        }
-      } catch (_) {}
+      if (wantsPrint) startBillPrint(bill);
 
-      toast('Bill No. ' + bill.bill_no + ' saved · Token ' + formatToken(bill.token_no), 'success');
+      toast(
+        'Bill No. ' + bill.bill_no + ' ' + (wantsPrint ? 'saved and sent to print' : 'saved as unprinted') +
+        ' · Token ' + formatToken(bill.token_no),
+        'success'
+      );
     } catch (err) {
       error('Bill was not saved: ' + (err.message || 'unknown error') + '. Your cart is safe — try again.');
       toast('Bill could not be saved. Cart kept.', 'error');
     } finally {
       state.busy = false;
+      if (generateButton) generateButton.disabled = false;
       if (button && !state.locked) {
         button.disabled = false;
-        button.innerHTML = button.dataset.label || (window.nariusIcon('billing', 18) + ' Generate Bill');
+        button.innerHTML = originalLabel;
       }
     }
   }
 
-  async function saveOrderFlow(status) {
+  // Hold writes only an order. No bill, payment, stock movement or revenue is
+  // created until the order is resumed and a bill is generated from it.
+  async function holdOrder() {
     if (state.busy || state.locked) return;
     error('');
     const totals = computeTotals();
     if (!validateCart(totals)) return;
 
-    let assignToken = false;
-    if (status === 'open' && !(state.activeOrder && state.activeOrder.token_no != null)) {
-      assignToken = window.confirm(
-        'Assign a token number now?\n\nYes: the order gets a token and can go to the kitchen.\nNo: save it as a pending order without a token.'
-      );
-    } else if (status === 'open' && state.activeOrder && state.activeOrder.token_no != null) {
-      assignToken = true;
-    }
-
     state.busy = true;
-    const button = status === 'held' ? $('hold-order-btn') : $('save-order-btn');
-    if (button) button.disabled = true;
+    const button = $('hold-order-btn');
+    const originalLabel = button ? button.innerHTML : '';
+    if (button) {
+      button.disabled = true;
+      button.textContent = 'Holding…';
+    }
     try {
-      const order = await persistOrder(status, assignToken);
+      const order = await persistOrder('held', false);
       const tokenText = order.token_no != null ? ' · Token ' + formatToken(order.token_no) : '';
-      toast(status === 'held'
-        ? 'Order #' + order.order_no + ' held' + tokenText + '.'
-        : 'Order #' + order.order_no + ' saved without a bill' + tokenText + '.', 'success');
-      resetSession(true);
+      toast('Order #' + order.order_no + ' held' + tokenText + '. Resume it any time.', 'success');
+      state.locked = false;
+      await resetSession(true);
       refreshHeldCount();
     } catch (err) {
-      error('Order was not saved: ' + (err.message || 'unknown error'));
-      toast('Order could not be saved.', 'error');
+      error('Order was not held: ' + (err.message || 'unknown error'));
+      toast('Order could not be held.', 'error');
     } finally {
       state.busy = false;
-      if (button) button.disabled = false;
+      if (button) {
+        button.disabled = false;
+        button.innerHTML = originalLabel;
+      }
     }
   }
 
-  function showSuccess(bill) {
+  function showSuccess(bill, willPrint) {
     const cart = $('pos-cart');
     if (cart) cart.classList.add('locked');
     const panel = $('bill-success');
     if (panel) panel.hidden = false;
+    const heading = $('success-heading');
+    if (heading) heading.textContent = willPrint ? 'Bill saved · printing' : 'Bill saved · unprinted';
     const number = $('success-bill-no');
     if (number) number.textContent = String(bill.bill_no);
     const token = $('success-token');
     if (token) token.textContent = formatToken(bill.token_no);
+    renderSuccessStatus(bill);
     const label = $('next-bill-label');
     if (label) label.textContent = String(Number(bill.bill_no) + 1);
     const bar = $('mobile-cart-bar');
@@ -1365,10 +1534,16 @@
     closeMobileCart();
   }
 
-  function resetSession(force) {
-    if (!force && !state.locked && (state.cart.length || state.activeOrder) &&
-      !window.confirm('Start a new bill and discard the current cart/order?')) {
-      return;
+  async function resetSession(force) {
+    if (!force && !state.locked && (state.cart.length || state.activeOrder)) {
+      const discard = await confirmDialog({
+        title: 'Start a new bill?',
+        message: 'The current cart and any unsaved order details will be discarded.',
+        confirmLabel: 'Discard and start new',
+        cancelLabel: 'Keep current bill',
+        danger: true
+      });
+      if (!discard) return;
     }
     state.cart = [];
     state.customer = { id: null, name: '', phone: '' };
@@ -1412,6 +1587,11 @@
     if (button) {
       button.disabled = false;
       button.innerHTML = window.nariusIcon('billing', 18) + ' Generate Bill';
+    }
+    const saveButton = $('save-order-btn');
+    if (saveButton) {
+      saveButton.disabled = false;
+      saveButton.textContent = 'Save';
     }
     const kotButton = $('print-kot-btn');
     if (kotButton) kotButton.hidden = true;
@@ -1478,13 +1658,24 @@
   async function printBill() {
     if (!state.lastBill) return;
     const width = Number(state.profile && state.profile.receipt_width) || 80;
+    const bill = state.lastBill;
+    // Reprints from the success panel follow the same status trail as the
+    // original print: requested, then printed once the dialog is launched.
+    try {
+      await window.db.setBillPrintStatus(bill.id, 'requested');
+      bill.print_status = 'requested';
+      renderSuccessStatus(bill);
+    } catch (_) {}
     if (window.NariusPrint && window.NariusPrint.printReceipt) {
-      const printed = window.NariusPrint.printReceipt(state.lastBill, state.profile, { width });
+      const printed = window.NariusPrint.printReceipt(bill, state.profile, {
+        width,
+        onPrinted: () => markBillPrinted(bill)
+      });
       if (printed) return;
     }
     // Fallback: open the customer bill page, which prints itself once the
     // logo and QR are ready.
-    window.open('bill.html?token=' + encodeURIComponent(state.lastBill.public_token) + '&print=1', '_blank');
+    window.open('bill.html?token=' + encodeURIComponent(bill.public_token) + '&print=1', '_blank');
   }
 
   async function downloadPdf() {
@@ -1507,7 +1698,23 @@
       await navigator.clipboard.writeText(url);
       toast('Bill link copied.', 'success');
     } catch (_) {
-      window.prompt('Copy this bill link:', url);
+      openModal(
+        '<div class="modal-head"><div><h2>Copy bill link</h2>' +
+        '<p>Clipboard access is blocked. Select the link and copy it manually.</p></div>' +
+        '<button type="button" class="icon-btn" data-modal-close aria-label="Close">' + window.nariusIcon('close', 18) + '</button></div>' +
+        '<div class="field"><label for="bill-link-value">Bill link</label>' +
+        '<input type="text" id="bill-link-value" readonly value="' + esc(url) + '"></div>' +
+        '<div class="modal-foot"><button type="button" class="btn btn-primary" data-modal-close>Done</button></div>',
+        {
+          after: (root) => {
+            const input = root.querySelector('#bill-link-value');
+            if (input) {
+              input.focus();
+              input.select();
+            }
+          }
+        }
+      );
     }
   }
 
@@ -1644,10 +1851,17 @@
       }
     });
 
-    $('clear-cart-btn')?.addEventListener('click', () => {
+    $('clear-cart-btn')?.addEventListener('click', async () => {
       if (state.locked) return;
       if (!state.cart.length) return;
-      if (!window.confirm('Remove all items from this bill?')) return;
+      const clear = await confirmDialog({
+        title: 'Clear this bill?',
+        message: 'Every item will be removed from the current bill. This cannot be undone.',
+        confirmLabel: 'Clear items',
+        cancelLabel: 'Keep items',
+        danger: true
+      });
+      if (!clear) return;
       state.cart = [];
       renderCart();
     });
@@ -1716,19 +1930,29 @@
 
     ['customer-name', 'customer-phone'].forEach((id) => {
       $(id)?.addEventListener('keydown', (event) => {
-        if (event.key !== 'Enter') return;
         const box = $(id === 'customer-phone' ? 'phone-suggestions' : 'customer-suggestions');
-        const first = box && !box.hidden ? box.querySelector('[data-customer]') : null;
+        const items = box && !box.hidden ? Array.from(box.querySelectorAll('[data-customer]')) : [];
+        if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+          if (!items.length) return;
+          event.preventDefault();
+          const current = items.indexOf(document.activeElement);
+          const step = event.key === 'ArrowDown' ? 1 : -1;
+          const nextIndex = (current + step + items.length) % items.length;
+          items[nextIndex].focus();
+          return;
+        }
+        if (event.key !== 'Enter') return;
+        const first = items.length ? items[0] : null;
         if (!first) return;
         event.preventDefault();
         first.click();
       });
     });
 
-    $('generate-bill-btn')?.addEventListener('click', generateBill);
+    $('generate-bill-btn')?.addEventListener('click', () => finalizeBill('generate'));
     $('send-kot-btn')?.addEventListener('click', () => sendKotInternal({}));
-    $('hold-order-btn')?.addEventListener('click', () => saveOrderFlow('held'));
-    $('save-order-btn')?.addEventListener('click', () => saveOrderFlow('open'));
+    $('hold-order-btn')?.addEventListener('click', holdOrder);
+    $('save-order-btn')?.addEventListener('click', () => finalizeBill('save'));
     $('held-orders-btn')?.addEventListener('click', openHeldOrders);
     $('active-order-close')?.addEventListener('click', () => resetSession(false));
 

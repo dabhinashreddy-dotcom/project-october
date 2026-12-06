@@ -498,6 +498,18 @@
       });
     }
 
+    // Global sticky note. Loaded dynamically so every protected page gets it
+    // without editing each page's script list. It never touches the database.
+    if (window.NariusSticky) {
+      window.NariusSticky.mount();
+    } else if (!document.getElementById('sticky-note-script')) {
+      const script = document.createElement('script');
+      script.id = 'sticky-note-script';
+      script.src = 'js/sticky-note.js';
+      script.onload = () => { if (window.NariusSticky) window.NariusSticky.mount(); };
+      document.body.appendChild(script);
+    }
+
     return user;
   };
 

@@ -55,18 +55,71 @@
         </header>
 
         <div class="card">
-          <div class="toolbar-row">
+          <div class="sales-filters">
             <div class="field grow">
               <label for="sales-search">Search bills</label>
-              <input type="text" id="sales-search" placeholder="Bill number, customer or phone…" autocomplete="off">
+              <input type="text" id="sales-search" placeholder="Bill no., token, customer name or phone…" autocomplete="off">
             </div>
             <div class="field">
-              <label for="sales-status">Status</label>
+              <label for="sales-date-preset">Date</label>
+              <select id="sales-date-preset">
+                <option value="all">All time</option>
+                <option value="today">Today</option>
+                <option value="yesterday">Yesterday</option>
+                <option value="last7">Last 7 days</option>
+                <option value="month">This month</option>
+                <option value="last_month">Last month</option>
+                <option value="custom">Custom range</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="sales-payment">Payment</label>
+              <select id="sales-payment">
+                <option value="">All methods</option>
+                <option value="cash">Cash</option>
+                <option value="upi">UPI</option>
+                <option value="card">Card</option>
+                <option value="credit">Credit / Udhar</option>
+                <option value="split">Split</option>
+                <option value="other">Other</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="sales-order-type">Order type</label>
+              <select id="sales-order-type">
+                <option value="">All orders</option>
+                <option value="dine_in">Dine-in</option>
+                <option value="takeaway">Takeaway</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="sales-status">Bill status</label>
               <select id="sales-status">
                 <option value="active">Active bills</option>
                 <option value="voided">Cancelled</option>
                 <option value="">All</option>
               </select>
+            </div>
+            <div class="field">
+              <label for="sales-print-status">Print status</label>
+              <select id="sales-print-status">
+                <option value="">All print states</option>
+                <option value="printed">Printed</option>
+                <option value="pending">Pending print</option>
+                <option value="saved">Saved · unprinted</option>
+                <option value="unprinted">Unprinted</option>
+                <option value="requested">Print requested</option>
+              </select>
+            </div>
+            <div class="sales-custom-range" id="sales-custom-range" hidden>
+              <div class="field">
+                <label for="sales-from">From</label>
+                <input type="date" id="sales-from">
+              </div>
+              <div class="field">
+                <label for="sales-to">To</label>
+                <input type="date" id="sales-to">
+              </div>
             </div>
             <button class="btn btn-outline" id="sales-refresh" type="button">Refresh</button>
           </div>
@@ -93,11 +146,15 @@
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <script src="js/qrcode.min.js"></script>
+  <script src="js/qr.js"></script>
   <script src="js/supabase-client.js"></script>
   <script src="js/login.js"></script>
   <script src="js/icons.js"></script>
   <script src="js/db.js"></script>
+  <script src="js/receipt.js"></script>
   <script src="js/pdf-generator.js"></script>
+  <script src="js/print.js"></script>
   <script src="js/whatsapp.js"></script>
   <script src="js/pages.js"></script>
   <script src="js/pwa.js"></script>

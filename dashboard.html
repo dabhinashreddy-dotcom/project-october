@@ -78,29 +78,31 @@
         </section>
 
         <div class="dash-layout">
-          <section class="dash-card dash-card-wide">
-            <div class="dash-card-head"><h2>Sales Overview</h2><span id="dash-trend-total"></span></div>
-            <div id="dash-trend" class="dash-chart"><div class="dash-empty">Loading…</div></div>
-          </section>
-
-          <section class="dash-card">
-            <div class="dash-card-head"><h2>Payment Method Breakdown</h2><span>This month</span></div>
-            <div id="dash-payments"><div class="dash-empty">Loading…</div></div>
-          </section>
-
-          <section class="dash-card dash-card-wide">
-            <div class="dash-card-head"><h2>Recent Transactions</h2><a class="link-btn" href="sales.html">View all</a></div>
-            <div class="table-wrapper" id="recent-sales-container"><p class="empty-state">Loading…</p></div>
-          </section>
-
-          <section class="dash-card">
-            <div class="dash-card-head"><h2>Best-Selling Products</h2><span>This month</span></div>
-            <div id="dash-top-products"><div class="dash-empty">Loading…</div></div>
+          <section class="dash-card dash-card-full dash-history-card">
+            <div class="dash-card-head">
+              <div><h2>Sales History</h2><span id="dash-history-note">Most recent bills</span></div>
+              <a class="link-btn dash-view-all" href="sales.html">View all</a>
+            </div>
+            <div class="dash-history-scroll" id="recent-sales-container"><p class="empty-state">Loading…</p></div>
           </section>
 
           <section class="dash-card dash-card-full">
-            <div class="dash-card-head"><h2>Peak Business Hours</h2><span id="dash-peak-note">Last 30 days</span></div>
-            <div id="dash-peak" class="dash-chart"><div class="dash-empty">Loading…</div></div>
+            <div class="dash-card-head"><h2>Customer Feedback</h2><span id="dash-feedback-note">All time</span></div>
+            <div class="dash-feedback" id="dash-feedback">
+              <div class="dash-feedback-score">
+                <strong id="dash-feedback-average">—</strong>
+                <div id="dash-feedback-stars" class="dash-stars" aria-hidden="true"></div>
+                <small id="dash-feedback-count">No feedback yet</small>
+              </div>
+              <div id="dash-feedback-recent" class="dash-feedback-list">
+                <div class="dash-empty">Loading…</div>
+              </div>
+            </div>
+          </section>
+
+          <section class="dash-card dash-card-full dash-overview-card">
+            <div class="dash-card-head"><h2>Sales Overview</h2><span id="dash-trend-total"></span></div>
+            <div id="dash-trend" class="dash-chart"><div class="dash-empty">Loading…</div></div>
           </section>
         </div>
 

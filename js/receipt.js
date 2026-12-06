@@ -129,6 +129,7 @@
     const hasIdentity = Boolean(logo || businessName || business.business_address || contact || business.gst_number);
 
     const billNo = bill.bill_no != null ? bill.bill_no : bill.bill_number;
+    const qrCaption = String(business.qr_caption || '').trim() || 'Scan to view Bill and Menu';
 
     return '<div class="receipt" data-width="' + width + '">' +
       (hasIdentity
@@ -161,7 +162,7 @@
       taxLines +
       (discount > 0 ? '<div><span>Discount</span><span>-' + money(discount) + '</span></div>' : '') +
       '<div class="receipt-total"><span>Total</span><span>' + money(total) + '</span></div>' +
-      '<div><span>Payment</span><span>' + esc(paymentLabel(bill.payment_method)) +
+      '<div class="receipt-payment"><span>Payment</span><span>' + esc(paymentLabel(bill.payment_method)) +
       (bill.payment_status && bill.payment_status !== 'paid' ? ' · ' + esc(bill.payment_status) : '') + '</span></div>' +
       paymentLines +
       (balance > 0.009
@@ -173,9 +174,10 @@
       (bill.voided_at ? '<div class="receipt-note">Cancelled: ' + esc(bill.void_reason || 'No reason recorded') + '</div>' : '') +
       '<div class="receipt-rule"></div>' +
       (showQr && bill.public_token
-        ? '<div class="receipt-qr"><img data-bill-qr alt="QR code to view this bill"><p>Scan to view Bill and Menu</p></div>'
+        ? '<div class="receipt-qr"><img data-bill-qr alt="QR code to view this bill"><p>' + esc(qrCaption) + '</p></div>'
         : '') +
-      '<footer class="receipt-footer">Powered via NARIUS By Abhinash</footer>' +
+      '<div class="receipt-rule receipt-rule-tight"></div>' +
+      '<footer class="receipt-footer"><a href="https://www.instagram.com/manikanta_257/" target="_blank" rel="noopener noreferrer">Powered via NARIUS By Abhinash</a></footer>' +
       (Number(bill.version) > 1 ? '<div class="receipt-version">Revised bill · Version ' + Number(bill.version) + '</div>' : '') +
       '</div>';
   }

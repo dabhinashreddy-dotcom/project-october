@@ -79,6 +79,62 @@
     if (menuLink) menuLink.href = cafeUrl;
 
     if (params.get('print') === '1') autoPrint(wrap);
+    setupFeedback(bill);
+  }
+
+  // One short rating per bill. The RPC only accepts the public token, and the
+  // owner is the only account able to read the rows back.
+  function setupFeedback(bill) {
+    const section = $('bill-feedback');
+    if (!section) return;
+    section.hidden = false;
+    const form = $('feedback-form');
+    const status = $('feedback-status');
+
+    if (bill.feedback_submitted) {
+      if (form) form.hidden = true;
+      if (status) {
+        status.hidden = false;
+        status.textContent = 'Thanks — feedback for this bill was already recorded.';
+      }
+      return;
+    }
+
+    const stars = Array.from(section.querySelectorAll('[data-rating]'));
+    const noteWrap = $('feedback-note-wrap');
+    const note = $('feedback-note');
+    const submit = $('feedback-submit');
+    let chosen = 0;
+
+    const choose = (value) => {
+      chosen = value;
+      stars.forEach((star) => star.classList.toggle('active', Number(star.dataset.rating) <= value));
+      if (noteWrap) noteWrap.hidden = false;
+      if (submit) submit.disabled = false;
+    };
+
+    stars.forEach((star) => star.addEventListener('click', () => choose(Number(star.dataset.rating))));
+
+    submit?.addEventListener('click', async () => {
+      if (!chosen) return;
+      submit.disabled = true;
+      submit.textContent = 'Sending…';
+      try {
+        await window.db.submitBillFeedback(token, chosen, note ? note.value : '');
+        if (form) form.hidden = true;
+        if (status) {
+          status.hidden = false;
+          status.textContent = 'Thank you — your feedback helps us improve.';
+        }
+      } catch (error) {
+        if (status) {
+          status.hidden = false;
+          status.textContent = 'Could not send feedback: ' + (error.message || 'please try again.');
+        }
+        submit.disabled = false;
+        submit.textContent = 'Send feedback';
+      }
+    });
   }
 
   // Thermal printing is triggered from a normal page, not an iframe with a

@@ -95,7 +95,18 @@
       await navigator.clipboard.writeText(url);
       return url;
     } catch (_) {
-      window.prompt('Copy this bill link:', url);
+      // Clipboard access can be blocked; fall back to a hidden textarea so the
+      // link is still copyable without a native browser prompt.
+      const input = document.createElement('textarea');
+      input.value = url;
+      input.setAttribute('readonly', '');
+      input.style.position = 'fixed';
+      input.style.top = '-1000px';
+      input.style.opacity = '0';
+      document.body.appendChild(input);
+      input.select();
+      try { document.execCommand('copy'); } catch (__) {}
+      input.remove();
       return url;
     }
   };

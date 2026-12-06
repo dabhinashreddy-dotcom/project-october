@@ -196,7 +196,7 @@
 
     let query = client()
       .from('bills')
-      .select('id,bill_no,bill_number,token_no,business_date,created_at,bill_date,customer_name,customer_phone,total_amount,payment_method,payment_status,order_type,table_no,voided_at,void_reason,public_token,version,edited_at', { count: 'exact' })
+      .select('id,bill_no,bill_number,token_no,business_date,created_at,bill_date,customer_name,customer_phone,total_amount,payment_method,payment_status,order_type,table_no,voided_at,void_reason,public_token,version,edited_at,print_status,printed_at', { count: 'exact' })
       .eq('user_id', userId)
       .order('created_at', { ascending: false })
       .range(from, to);
@@ -204,11 +204,22 @@
     if (o.status === 'active') query = query.is('voided_at', null);
     if (o.status === 'voided') query = query.not('voided_at', 'is', null);
 
+    // Date range uses created_at so a bill appears on the day it was rung up.
+    if (o.startIso) query = query.gte('created_at', o.startIso);
+    if (o.endIso) query = query.lt('created_at', o.endIso);
+    if (o.payment) query = query.eq('payment_method', o.payment);
+    if (o.orderType) query = query.eq('order_type', o.orderType);
+    if (o.printStatus === 'pending') query = query.in('print_status', ['unprinted', 'requested']);
+    else if (o.printStatus) query = query.eq('print_status', o.printStatus);
+
     const term = String(o.search || '').trim();
     if (term) {
       const safe = term.replace(/[%,()*]/g, ' ').trim();
       const filters = ['bill_number.ilike.%' + safe + '%', 'customer_name.ilike.%' + safe + '%', 'customer_phone.ilike.%' + safe + '%'];
-      if (/^\d+$/.test(safe)) filters.push('bill_no.eq.' + Number(safe));
+      if (/^\d+$/.test(safe)) {
+        filters.push('bill_no.eq.' + Number(safe));
+        filters.push('token_no.eq.' + Number(safe));
+      }
       query = query.or(filters.join(','));
     }
 
@@ -440,12 +451,78 @@
     const userId = requireUser();
     const { data, error } = await client()
       .from('bill_audits')
-      .select('id,action,reason,created_at,old_data,new_data')
+      .select('id,action,reason,created_at,old_data,new_data,user_id')
       .eq('bill_id', billId)
       .eq('user_id', userId)
       .order('created_at', { ascending: false });
     if (error) throw error;
     return data || [];
+  }
+
+  // Print status is descriptive only: it never changes the bill total, stock or
+  // payments. The database rejects unknown values.
+  async function setBillPrintStatus(billId, status) {
+    const { data, error } = await client().rpc('set_bill_print_status', {
+      p_bill_id: billId,
+      p_status: status
+    });
+    if (error) throw error;
+    return data;
+  }
+
+  // Public feedback: the RPC only accepts the bill token, so the browser never
+  // needs the owner's identity or the internal bill id.
+  async function submitBillFeedback(token, rating, note) {
+    const clean = String(token || '').trim();
+    if (!clean) throw new Error('Missing bill token.');
+    const { data, error } = await client().rpc('submit_bill_feedback', {
+      p_token: clean,
+      p_rating: Number(rating),
+      p_note: String(note || '').trim() || null
+    });
+    if (error) throw error;
+    return data;
+  }
+
+  // Owner-only feedback summary for the dashboard. RLS limits the read to the
+  // signed-in business, and bill numbers are fetched separately so no
+  // cross-business join is possible.
+  async function getFeedbackSummary() {
+    const userId = requireUser();
+    const [all, recent] = await Promise.all([
+      client().from('bill_feedback').select('rating').eq('user_id', userId).limit(5000),
+      client().from('bill_feedback')
+        .select('id,rating,note,created_at,bill_id')
+        .eq('user_id', userId)
+        .order('created_at', { ascending: false })
+        .limit(10)
+    ]);
+    if (all.error) throw all.error;
+    if (recent.error) throw recent.error;
+
+    const ratings = (all.data || []).map((row) => Number(row.rating) || 0).filter((n) => n > 0);
+    const average = ratings.length ? ratings.reduce((sum, n) => sum + n, 0) / ratings.length : 0;
+
+    const rows = recent.data || [];
+    const ids = Array.from(new Set(rows.map((row) => row.bill_id).filter(Boolean)));
+    let numbers = {};
+    if (ids.length) {
+      const { data: bills, error: billError } = await client()
+        .from('bills')
+        .select('id,bill_no,bill_number')
+        .eq('user_id', userId)
+        .in('id', ids);
+      if (billError) throw billError;
+      (bills || []).forEach((bill) => {
+        numbers[bill.id] = bill.bill_no != null ? bill.bill_no : bill.bill_number;
+      });
+    }
+
+    return {
+      count: ratings.length,
+      average,
+      recent: rows.map((row) => ({ ...row, bill_no: numbers[row.bill_id] }))
+    };
   }
 
   // -------------------------------------------------------------- customers
@@ -488,7 +565,7 @@
     if (!customerId) return [];
     const { data, error } = await client()
       .from('bills')
-      .select('id,bill_no,bill_number,created_at,bill_date,total_amount,payment_status,public_token')
+      .select('id,bill_no,bill_number,token_no,created_at,bill_date,total_amount,payment_status,payment_method,order_type,print_status,voided_at,public_token')
       .eq('user_id', userId)
       .eq('customer_id', customerId)
       .order('created_at', { ascending: false })
@@ -1060,6 +1137,9 @@
     editBill,
     voidBill,
     getBillAudits,
+    setBillPrintStatus,
+    submitBillFeedback,
+    getFeedbackSummary,
     // orders + kitchen
     getOrder,
     getOrders,

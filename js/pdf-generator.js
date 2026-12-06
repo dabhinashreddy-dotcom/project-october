@@ -262,7 +262,7 @@
         const size = opt.size || 8;
         const style = opt.style || 'normal';
         const align = opt.align || 'left';
-        const color = opt.color || [20, 20, 20];
+        const color = opt.color || [0, 0, 0];
         const lines = wrap(value, size, style);
         lines.forEach((line) => {
           const h = fontLine(size);
@@ -285,7 +285,7 @@
         if (doc) {
           doc.setFont(fontName, opt.style || 'normal');
           doc.setFontSize(size);
-          doc.setTextColor(20, 20, 20);
+          doc.setTextColor(0, 0, 0);
           doc.text(esc(fitRight(String(left), String(right), size, opt.style)), margin, y + h * 0.78);
           doc.setFont(fontName, opt.rightStyle || opt.style || 'normal');
           doc.text(esc(right), W - margin, y + h * 0.78, { align: 'right' });
@@ -336,17 +336,17 @@
         });
       }
       if (business.business_address) {
-        text(business.business_address, { size: small, align: 'center', color: [75, 75, 75], gap: 0.2 });
+        text(business.business_address, { size: small, align: 'center', color: [0, 0, 0], gap: 0.2 });
       }
-      if (contact) text(contact, { size: small, align: 'center', color: [75, 75, 75], gap: 0.2 });
+      if (contact) text(contact, { size: small, align: 'center', color: [0, 0, 0], gap: 0.2 });
       if (business.gst_number) {
-        text('GSTIN: ' + business.gst_number, { size: small, align: 'center', color: [75, 75, 75], gap: 0.4 });
+        text('GSTIN: ' + business.gst_number, { size: small, align: 'center', color: [0, 0, 0], gap: 0.4 });
       }
 
-      if (hasIdentity) divider(0.5, [90, 90, 90]);
+      if (hasIdentity) divider(0.5, [0, 0, 0]);
 
       if (data.voided_at) {
-        text('CANCELLED BILL', { size: is58 ? 9 : 10, style: 'bold', align: 'center', color: [90, 90, 90], gap: 0.3 });
+        text('CANCELLED BILL', { size: is58 ? 9 : 10, style: 'bold', align: 'center', color: [0, 0, 0], gap: 0.3 });
       }
 
       const dateText = new Date(data.created_at).toLocaleString('en-IN', {
@@ -366,7 +366,7 @@
         if (tokenW) {
           doc.line(margin + tokenW, y, margin + tokenW, y + boxH);
           doc.setFont(fontName, 'bold');
-          doc.setTextColor(40, 40, 40);
+          doc.setTextColor(0, 0, 0);
           doc.setFontSize(5.8);
           doc.text('TOKEN', margin + tokenW / 2, y + 3.4, { align: 'center' });
           doc.setTextColor(0, 0, 0);
@@ -374,7 +374,7 @@
           doc.text(tokenText, margin + tokenW / 2, y + boxH - 2.4, { align: 'center' });
         }
         const billRight = W - margin - 2.2;
-        doc.setTextColor(40, 40, 40);
+        doc.setTextColor(0, 0, 0);
         doc.setFontSize(5.8);
         doc.text('BILL NO.', billRight, y + 3.4, { align: 'right' });
         doc.setTextColor(0, 0, 0);
@@ -404,7 +404,7 @@
         row(qty + ' x ' + money(unit), money(item.total), { size: is58 ? 7.3 : 7.8, gap: 0.15 });
         (item.addons || []).forEach((addon) => {
           text('+ ' + esc(addon.option || addon.name) + '  ' + money(addon.price),
-            { size: is58 ? 6.2 : 6.5, color: [95, 95, 95], gap: 0.1 });
+            { size: is58 ? 6.2 : 6.5, color: [0, 0, 0], gap: 0.1 });
         });
         y += 1;
       });
@@ -434,8 +434,8 @@
 
       if (data.discount > 0) row('Discount', '-' + money(data.discount), { size: base, gap: 0.3 });
 
-      divider(0.4, [90, 90, 90]);
-      row('TOTAL', money(data.total), { size: is58 ? 9.6 : 10.6, style: 'bold', gap: 0.4 });
+      divider(0.4, [0, 0, 0]);
+      row('TOTAL', money(data.total), { size: is58 ? 11.6 : 13.4, style: 'bold', gap: 0.4 });
 
       // Payments
       const payments = data.payments || [];
@@ -459,11 +459,11 @@
         row('Balance', money(balance), { size: base, style: 'bold', gap: 0.3 });
       }
 
-      if (data.notes) text('Note: ' + data.notes, { size: small, color: [90, 90, 90], gap: 0.3 });
+      if (data.notes) text('Note: ' + data.notes, { size: small, color: [0, 0, 0], gap: 0.3 });
       if (data.voided_at) {
         text('Cancelled: ' + new Date(data.voided_at).toLocaleString('en-IN', {
           day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit'
-        }), { size: small, color: [110, 110, 110], gap: 0.2 });
+        }), { size: small, color: [0, 0, 0], gap: 0.2 });
       }
 
       divider(0.6);
@@ -474,15 +474,29 @@
           try { doc.addImage(qr, 'PNG', (W - size) / 2, y, size, size, undefined, 'FAST'); } catch (_) {}
         }
         y += size + 1;
-        text('Scan to view Bill and Menu', { size: small, align: 'center', color: [60, 60, 60], gap: 0.2 });
+        const qrCaption = String(business.qr_caption || '').trim() || 'Scan to view Bill and Menu';
+        text(qrCaption, { size: small, align: 'center', color: [0, 0, 0], gap: 0.2 });
       }
 
+      divider(0.5);
+
+      // The footer is locked by design. In the PDF it is a real link to the
+      // NARIUS Instagram page, while the visible wording never changes.
+      const footerStart = y;
+      const footerSize = is58 ? 5.8 : 6.2;
       text('Powered via NARIUS By Abhinash', {
-        size: is58 ? 5.8 : 6.2, align: 'center', color: [145, 145, 145], gap: 0
+        size: footerSize, align: 'center', color: [0, 0, 0], gap: 0
       });
+      if (doc) {
+        try {
+          doc.link(margin, footerStart, contentWidth, footerSize * PT_TO_MM * 1.4, {
+            url: 'https://www.instagram.com/manikanta_257/'
+          });
+        } catch (_) {}
+      }
       if (data.version > 1) {
         text('Revised bill · Version ' + data.version, {
-          size: 5.6, align: 'center', color: [150, 150, 150], gap: 0
+          size: 5.6, align: 'center', color: [0, 0, 0], gap: 0
         });
       }
 

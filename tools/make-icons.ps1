@@ -47,23 +47,33 @@ function Draw-Icon([int]$size, [string]$outPath, [string]$style) {
     $kPen.Dispose(); $kp.Dispose()
   }
 
-  # N monogram, derived from the 64x64 SVG viewBox.
-  $scale = $size / 64.0
-  $contentScale = if ($style -eq 'maskable') { 0.80 } else { 1.0 }
-  $offset = ($size - ($size * $contentScale)) / 2.0
-  $s = $scale * $contentScale
-  $pts = @(
-    (New-Object System.Drawing.PointF(($offset + 20.5 * $s), ($offset + 45.5 * $s))),
-    (New-Object System.Drawing.PointF(($offset + 20.5 * $s), ($offset + 18.5 * $s))),
-    (New-Object System.Drawing.PointF(($offset + 43.5 * $s), ($offset + 45.5 * $s))),
-    (New-Object System.Drawing.PointF(($offset + 43.5 * $s), ($offset + 18.5 * $s)))
-  )
-  $pen = New-Object System.Drawing.Pen($gold), ([Math]::Max(2, 5 * $s))
-  $pen.StartCap = [System.Drawing.Drawing2D.LineCap]::Round
-  $pen.EndCap = [System.Drawing.Drawing2D.LineCap]::Round
-  $pen.LineJoin = [System.Drawing.Drawing2D.LineJoin]::Round
-  $g.DrawLines($pen, $pts)
-  $pen.Dispose()
+  # N monogram pulled from the serif NARIUS wordmark: warm cream letter on
+  # forest green, with the gold rule that sits under the wordmark in the logo.
+  $contentScale = if ($style -eq 'maskable') { 0.76 } else { 1.0 }
+  $fontSize = [Math]::Max(6, $size * 0.62 * $contentScale)
+  $fontFamily = 'Georgia'
+  try {
+    $font = New-Object System.Drawing.Font($fontFamily, $fontSize, [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Pixel)
+  } catch {
+    $fontFamily = 'Times New Roman'
+    $font = New-Object System.Drawing.Font($fontFamily, $fontSize, [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Pixel)
+  }
+  $creamBrush = New-Object System.Drawing.SolidBrush($cream)
+  $fmt = New-Object System.Drawing.StringFormat
+  $fmt.Alignment = [System.Drawing.StringAlignment]::Center
+  $fmt.LineAlignment = [System.Drawing.StringAlignment]::Center
+  $textTop = $size * 0.02
+  $textRect = New-Object System.Drawing.RectangleF(0, $textTop, $size, $size * 0.78)
+  $g.DrawString('N', $font, $creamBrush, $textRect, $fmt)
+
+  $barW = $size * 0.28 * $contentScale
+  $barH = [Math]::Max(1.5, $size * 0.032)
+  $barX = ($size - $barW) / 2.0
+  $barY = $size * 0.775
+  $goldBrush = New-Object System.Drawing.SolidBrush($gold)
+  $g.FillRectangle($goldBrush, $barX, $barY, $barW, $barH)
+
+  $goldBrush.Dispose(); $creamBrush.Dispose(); $fmt.Dispose(); $font.Dispose()
 
   $bmp.Save($outPath, [System.Drawing.Imaging.ImageFormat]::Png)
   $g.Dispose(); $bmp.Dispose()

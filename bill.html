@@ -27,6 +27,25 @@
         DOWNLOAD BILL
       </button>
 
+      <section class="bill-feedback" id="bill-feedback" hidden aria-label="Rate your visit">
+        <div id="feedback-form">
+          <p class="bill-feedback-title">How was your visit?</p>
+          <div class="bill-rating" id="bill-rating" role="group" aria-label="Rating out of 5 stars">
+            <button type="button" data-rating="1" aria-label="1 star">★</button>
+            <button type="button" data-rating="2" aria-label="2 stars">★</button>
+            <button type="button" data-rating="3" aria-label="3 stars">★</button>
+            <button type="button" data-rating="4" aria-label="4 stars">★</button>
+            <button type="button" data-rating="5" aria-label="5 stars">★</button>
+          </div>
+          <div class="bill-feedback-note" id="feedback-note-wrap" hidden>
+            <label class="sr-only" for="feedback-note">Short note</label>
+            <textarea id="feedback-note" rows="2" maxlength="240" placeholder="Anything we should know? (optional)"></textarea>
+            <button type="button" class="btn customer-menu" id="feedback-submit">Send feedback</button>
+          </div>
+        </div>
+        <p class="bill-feedback-status" id="feedback-status" hidden></p>
+      </section>
+
       <section class="customer-cafe" aria-label="Cafe">
         <p class="customer-cafe-label">Visit our cafe</p>
         <a class="customer-cafe-url" id="cafe-url" href="https://greatbelgiumwaffle.netlify.app/" target="_blank" rel="noopener">greatbelgiumwaffle.netlify.app</a>
