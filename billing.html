@@ -131,19 +131,25 @@
                 </div>
               </section>
 
-              <section class="cart-block">
+              <section class="cart-block accordion-block">
                 <div class="cart-block-head">
-                  <h2><span class="step-no">3</span> Kitchen &amp; table</h2>
+                  <h2><span class="step-no">3</span>
+                    <button type="button" class="accordion-toggle" data-accordion-toggle aria-expanded="false" aria-controls="kitchen-body">Kitchen &amp; table
+                      <svg class="accordion-chevron" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+                    </button>
+                  </h2>
                   <span class="cart-hint">Optional</span>
                 </div>
-                <div class="customer-fields">
-                  <div class="field" id="table-field">
-                    <label for="table-no">Table no.</label>
-                    <input type="text" id="table-no" placeholder="e.g. 4" maxlength="12" autocomplete="off">
-                  </div>
-                  <div class="field">
-                    <label for="kitchen-notes">Kitchen note</label>
-                    <input type="text" id="kitchen-notes" placeholder="e.g. less sugar" maxlength="160" autocomplete="off">
+                <div class="accordion-body" id="kitchen-body" hidden>
+                  <div class="customer-fields">
+                    <div class="field" id="table-field">
+                      <label for="table-no">Table no.</label>
+                      <input type="text" id="table-no" placeholder="e.g. 4" maxlength="12" autocomplete="off">
+                    </div>
+                    <div class="field">
+                      <label for="kitchen-notes">Kitchen note</label>
+                      <input type="text" id="kitchen-notes" placeholder="e.g. less sugar" maxlength="160" autocomplete="off">
+                    </div>
                   </div>
                 </div>
               </section>
@@ -186,11 +192,20 @@
                 </div>
               </section>
 
-              <section class="cart-block">
-                <div class="cart-block-head"><h2><span class="step-no">6</span> Bill note</h2></div>
-                <div class="field">
-                  <label for="bill-notes">Printed on the customer bill</label>
-                  <input type="text" id="bill-notes" placeholder="Optional message" maxlength="180">
+              <section class="cart-block accordion-block">
+                <div class="cart-block-head">
+                  <h2><span class="step-no">6</span>
+                    <button type="button" class="accordion-toggle" data-accordion-toggle aria-expanded="false" aria-controls="bill-note-body">Bill note
+                      <svg class="accordion-chevron" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+                    </button>
+                  </h2>
+                  <span class="cart-hint">Optional</span>
+                </div>
+                <div class="accordion-body" id="bill-note-body" hidden>
+                  <div class="field">
+                    <label for="bill-notes">Printed on the customer bill</label>
+                    <input type="text" id="bill-notes" placeholder="Optional message" maxlength="180">
+                  </div>
                 </div>
               </section>
 

@@ -226,16 +226,12 @@
   function cardHtml(product) {
     const qty = productQuantity(product.id);
     const selected = qty > 0 ? ' selected' : '';
-    const pinned = product.is_pinned ? ' pinned' : '';
     return '<div class="product-card' + selected + '" data-product="' + esc(product.id) + '" role="button" tabindex="0" aria-label="Add ' + esc(product.name) + '">' +
       '<span class="product-body">' +
       '<span class="product-name">' + esc(product.name) + '</span>' +
       '<span class="product-price">' + productPriceLabel(product) + '</span>' +
       '</span>' +
       (qty > 0 ? '<span class="product-qty" aria-label="' + qty + ' in order">' + qty + '</span>' : '') +
-      '<span class="product-pin' + pinned + '" data-pin="' + esc(product.id) + '" role="button" tabindex="0" aria-label="' + (product.is_pinned ? 'Unpin ' : 'Pin ') + esc(product.name) + '" title="' + (product.is_pinned ? 'Unpin product' : 'Pin product') + '">' +
-      '<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" stroke="none"><path d="M14 3l7 7-2 2-1.5-1.5L11 17v3l-2 2-1-4-4-1 2-2h3l6.5-6.5L14 5z"/></svg>' +
-      '</span>' +
       '<span class="product-add" aria-hidden="true">' + window.nariusIcon('plus', 15) + '</span>' +
       '</div>';
   }
@@ -258,24 +254,6 @@
         (qty > 0 ? '<span class="pinned-qty">' + qty + '</span>' : '') +
         '</button>';
     }).join('');
-  }
-
-  async function togglePin(productId) {
-    const product = state.catalog.products.find((p) => String(p.id) === String(productId));
-    if (!product) return;
-    const next = !product.is_pinned;
-    product.is_pinned = next;
-    renderPinned();
-    renderProducts();
-    try {
-      await window.db.updateProduct(product.id, { is_pinned: next });
-      toast(next ? 'Pinned ' + product.name + '.' : 'Unpinned ' + product.name + '.', 'success');
-    } catch (err) {
-      product.is_pinned = !next;
-      renderPinned();
-      renderProducts();
-      toast('Could not update pin: ' + err.message, 'error');
-    }
   }
 
   function renderProducts() {
@@ -333,25 +311,20 @@
     const note = line.note
       ? '<p class="cart-line-note">Note: ' + esc(line.note) + '</p>'
       : '';
-    const sent = Number(line.sent_qty) || 0;
-    const badge = sent >= Number(line.qty)
-      ? '<span class="line-status sent">Sent</span>'
-      : (sent > 0 ? '<span class="line-status new">Partly sent</span>' : '<span class="line-status new">Not sent</span>');
     return '<div class="cart-line" data-line="' + esc(line.line_id) + '">' +
       '<div class="cart-line-head">' +
       '<div class="cart-line-title"><p class="cart-line-name">' + esc(line.name) + variant + '</p>' +
-      '<p class="cart-line-unit">' + money(line.unit_price) + ' each ' + badge + '</p>' + addonText + note + '</div>' +
-      '<button type="button" class="icon-btn danger" data-remove aria-label="Remove ' + esc(line.name) + '">' +
-      window.nariusIcon('trash', 16) + '</button>' +
-      '</div>' +
-      '<div class="cart-line-foot">' +
+      addonText + note + '</div>' +
+      '<div class="cart-line-actions">' +
       '<div class="qty-control">' +
       '<button type="button" data-dec aria-label="Decrease quantity">' + window.nariusIcon('minus', 14) + '</button>' +
       '<span>' + Number(line.qty) + '</span>' +
       '<button type="button" data-inc aria-label="Increase quantity">' + window.nariusIcon('plus', 14) + '</button>' +
       '</div>' +
-      '<button type="button" class="link-btn" data-addons>Customise</button>' +
-      '<span class="cart-line-total">' + money(lineTotal(line)) + '</span>' +
+      '<button type="button" class="link-btn cart-line-customise" data-addons>Customise</button>' +
+      '<button type="button" class="icon-btn danger" data-remove aria-label="Remove ' + esc(line.name) + '">' +
+      window.nariusIcon('trash', 16) + '</button>' +
+      '</div>' +
       '</div>' +
       '</div>';
   }
@@ -532,8 +505,9 @@
   function openModal(html, options) {
     const root = $('modal-root');
     if (!root) return;
+    const cardClass = options && options.cardClass ? ' ' + options.cardClass : '';
     root.innerHTML = '<div class="modal-backdrop" data-modal-close></div>' +
-      '<div class="modal-card" role="dialog" aria-modal="true">' + html + '</div>';
+      '<div class="modal-card' + cardClass + '" role="dialog" aria-modal="true">' + html + '</div>';
     root.hidden = false;
     document.body.classList.add('modal-open');
     root.querySelectorAll('[data-modal-close]').forEach((el) => {
@@ -630,6 +604,7 @@
       : '';
 
     openModal(
+      '<div class="modal-scroll">' +
       '<div class="modal-head product-modal-head"><div>' +
       '<span class="modal-eyebrow">' + (editing ? 'Edit item' : 'Customise item') + '</span>' +
       '<h2>' + esc(product.name) + '</h2>' +
@@ -649,12 +624,13 @@
       '<input type="text" id="line-note" maxlength="120" placeholder="e.g. no chocolate sauce" value="' + esc(line ? line.note || '' : '') + '"></div>' +
       '</div>' +
       '<div class="modal-price-row"><span>Line total <small id="modal-selection-summary">No add-ons selected</small></span><strong id="modal-line-total">₹0.00</strong></div>' +
+      '</div>' +
       '<div class="modal-foot">' +
       '<button type="button" class="btn btn-ghost" data-modal-close>Cancel</button>' +
-      (groups.length ? '<button type="button" class="btn btn-outline" id="skip-addons">' + (editing ? 'Remove add-ons' : 'Skip add-ons') + '</button>' : '') +
       '<button type="button" class="btn btn-primary" id="add-to-order">' + (editing ? 'Update item' : 'Add to Order') + '</button>' +
       '</div>',
       {
+        cardClass: 'modal-card-floating',
         after: (root) => {
           const totalEl = root.querySelector('#modal-line-total');
           const baseEl = root.querySelector('#modal-base-price');
@@ -726,7 +702,7 @@
             recalc();
           });
 
-          const commit = (withAddons) => {
+          const commit = () => {
             if (committing) return;
             committing = true;
             if (commitButton) {
@@ -734,7 +710,7 @@
               commitButton.textContent = editing ? 'Updating…' : 'Adding…';
             }
             const note = (root.querySelector('#line-note')?.value || '').trim();
-            const addons = withAddons ? Array.from(selected.values()) : [];
+            const addons = Array.from(selected.values());
             if (editing) {
               updateLine(line.line_id, (row) => {
                 row.variant_name = variant ? variant.name : null;
@@ -753,8 +729,7 @@
             closeModal();
           };
 
-          commitButton?.addEventListener('click', () => commit(true));
-          root.querySelector('#skip-addons')?.addEventListener('click', () => commit(false));
+          commitButton?.addEventListener('click', () => commit());
           recalc();
         }
       }
@@ -875,6 +850,14 @@
     if ($('customer-name')) $('customer-name').value = customer.name || '';
     if ($('customer-phone')) $('customer-phone').value = customer.phone || '';
     renderCustomerLookup(customer);
+  }
+
+  function setAccordion(bodyId, open) {
+    const body = $(bodyId);
+    if (!body) return;
+    body.hidden = !open;
+    const toggle = document.querySelector('[data-accordion-toggle][aria-controls="' + bodyId + '"]');
+    if (toggle) toggle.setAttribute('aria-expanded', String(open));
   }
 
   function renderCustomerLookup(customer) {
@@ -1108,6 +1091,8 @@
       if ($('table-no')) $('table-no').value = state.tableNo;
       if ($('kitchen-notes')) $('kitchen-notes').value = state.kitchenNotes;
       if ($('bill-notes')) $('bill-notes').value = state.notes;
+      setAccordion('kitchen-body', Boolean(state.tableNo || state.kitchenNotes));
+      setAccordion('bill-note-body', Boolean(state.notes));
       const discountInput = $('discount-input');
       if (discountInput) discountInput.value = String(state.discountValue || 0);
       if (order.payment_method) setPayment(order.payment_method);
@@ -1751,12 +1736,6 @@
     });
 
     $('product-grid')?.addEventListener('click', (event) => {
-      const pin = event.target.closest('[data-pin]');
-      if (pin) {
-        event.stopPropagation();
-        togglePin(pin.dataset.pin);
-        return;
-      }
       const card = event.target.closest('[data-product]');
       if (!card) return;
       const product = state.catalog.products.find((p) => String(p.id) === card.dataset.product);
@@ -1765,12 +1744,6 @@
 
     $('product-grid')?.addEventListener('keydown', (event) => {
       if (event.key !== 'Enter' && event.key !== ' ') return;
-      const pin = event.target.closest('[data-pin]');
-      if (pin) {
-        event.preventDefault();
-        togglePin(pin.dataset.pin);
-        return;
-      }
       const card = event.target.closest('[data-product]');
       if (!card) return;
       event.preventDefault();
@@ -1783,6 +1756,16 @@
       if (!button) return;
       const product = state.catalog.products.find((p) => String(p.id) === button.dataset.pinnedProduct);
       if (product) addProduct(product);
+    });
+
+    document.querySelectorAll('[data-accordion-toggle]').forEach((toggle) => {
+      toggle.addEventListener('click', () => {
+        const body = document.getElementById(toggle.getAttribute('aria-controls'));
+        if (!body) return;
+        const open = toggle.getAttribute('aria-expanded') !== 'true';
+        toggle.setAttribute('aria-expanded', String(open));
+        body.hidden = !open;
+      });
     });
 
     $('cart-sheet-close')?.addEventListener('click', closeMobileCart);

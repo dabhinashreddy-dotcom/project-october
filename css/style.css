@@ -3656,25 +3656,6 @@ body[data-page="billing"] .product-grid { margin-top: 8px; }
 .pinned-item .pinned-qty { color: var(--on-brand); background: var(--brand); border-radius: 999px; padding: 1px 6px; font-size: 11px; }
 
 .product-card { position: relative; }
-.product-pin {
-  position: absolute;
-  top: 5px;
-  right: 5px;
-  width: 25px;
-  height: 25px;
-  display: grid;
-  place-items: center;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface);
-  color: var(--text-muted);
-  cursor: pointer;
-  opacity: 0.72;
-  z-index: 2;
-}
-.product-pin:hover { opacity: 1; border-color: var(--brand-strong); color: var(--brand-strong); }
-.product-pin.pinned { background: var(--brand); border-color: var(--brand-strong); color: var(--on-brand); opacity: 1; }
-.product-card .product-name { padding-right: 26px; }
 
 /* --------------------------------------------------------- dashboard --- */
 
@@ -3985,9 +3966,6 @@ body.dark-mode .dash-hero-main {
     radial-gradient(700px 260px at 100% 0%, rgba(185, 154, 101, 0.16), transparent 62%),
     var(--surface);
 }
-
-[data-theme="dark"] .product-pin,
-body.dark-mode .product-pin { background: var(--surface-2); }
 
 [data-theme="dark"] .pinned-strip,
 body.dark-mode .pinned-strip {
@@ -5293,3 +5271,151 @@ body.sticky-note-resizing .sticky-note { user-select: none; }
   .reprint-foot { justify-content: stretch; }
   .reprint-foot .btn { flex: 1 1 100%; }
 }
+
+/* ------------------------------------------ billing layout refinements --- */
+
+/* The catalog column owns the scroll: stretch the grid row so it gets a
+   bounded height instead of growing past the viewport. */
+body[data-page="billing"] .pos-layout {
+  align-items: stretch;
+  grid-template-rows: minmax(0, 1fr);
+}
+
+body[data-page="billing"] .pos-catalog {
+  height: 100%;
+  max-height: 100%;
+}
+
+/* Tight cart rhythm: one hairline between sections, no double gaps. */
+body[data-page="billing"] .cart-scroll {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding: 10px 12px 2px;
+}
+
+body[data-page="billing"] .cart-scroll .cart-block {
+  margin: 0;
+  padding: 0 0 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+body[data-page="billing"] .cart-scroll .cart-block + .cart-block {
+  margin-top: 0;
+  padding-top: 8px;
+  border-top: 0;
+}
+
+body[data-page="billing"] .cart-scroll .cart-block:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+body[data-page="billing"] .cart-block-head { margin-bottom: 6px; }
+
+body[data-page="billing"] .cart-items {
+  max-height: none;
+  overflow: visible;
+  gap: 6px;
+}
+
+/* Compact cart line: name on the left, quantity + delete on the right.
+   The unit price and the sent badge are gone, so the card is shorter. */
+.cart-line { padding: 7px 9px; border-radius: 9px; }
+
+.cart-line-head { align-items: center; gap: 8px; }
+
+.cart-line-title { flex: 1 1 auto; }
+
+.cart-line-name { font-size: 13px; line-height: 1.25; }
+
+.cart-line-actions {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  flex: 0 0 auto;
+}
+
+.cart-line-actions .icon-btn { width: 25px; height: 25px; border-radius: 6px; }
+
+.cart-line .qty-control { border-radius: 6px; }
+.cart-line .qty-control button { width: 21px; height: 23px; }
+.cart-line .qty-control span { min-width: 20px; font-size: 12px; }
+
+.cart-line-addons,
+.cart-line-note { font-size: 10.5px; line-height: 1.3; margin-top: 1px; }
+
+.cart-line-customise {
+  font-size: 11px;
+  white-space: nowrap;
+  padding: 2px 2px;
+}
+
+/* Add-on modal: the action bar stays put while the options scroll. */
+.modal-card.modal-card-floating {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+}
+
+.modal-card-floating .modal-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 20px 20px 6px;
+}
+
+.modal-card-floating .modal-foot {
+  flex: 0 0 auto;
+  margin-top: 0;
+  padding: 12px 20px;
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+  box-shadow: 0 -8px 18px rgba(0, 0, 0, 0.06);
+}
+
+@media (max-width: 760px) {
+  .modal-card-floating .modal-scroll { padding: 16px 16px 6px; }
+  .modal-card-floating .modal-foot {
+    padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
+  }
+  body[data-page="billing"] .cart-scroll { padding: 8px 12px 0; }
+}
+
+/* Accordion sections inside the cart keep optional fields folded away. */
+.accordion-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.accordion-toggle:hover { color: var(--text); }
+
+.accordion-chevron {
+  opacity: 0.55;
+  transition: transform 160ms ease;
+}
+
+.accordion-toggle[aria-expanded="true"] .accordion-chevron { transform: rotate(180deg); }
+
+.accordion-body { padding-top: 4px; }
+.accordion-body[hidden] { display: none; }
+
+body[data-page="billing"] .cart-scroll .cart-block.accordion-block {
+  padding-top: 7px;
+  padding-bottom: 7px;
+}
+
+.accordion-block .cart-block-head h2 { flex: 1 1 auto; }
+.accordion-block .accordion-toggle { width: 100%; user-select: none; }

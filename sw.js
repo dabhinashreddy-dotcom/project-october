@@ -8,7 +8,7 @@
 // this cache, so a lost phone cannot expose financial data from Cache Storage.
 // ============================================================================
 
-const CACHE_NAME = 'narius-v16';
+const CACHE_NAME = 'narius-v17';
 const CORE = [
   './',
   './index.html',
