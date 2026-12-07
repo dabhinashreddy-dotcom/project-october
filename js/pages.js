@@ -1711,6 +1711,158 @@
       '</div>').join('') + '</div>';
   }
 
+  const CHART_COLORS = [
+    'var(--brand-strong)', 'var(--brand)', '#6f9c84', '#d2a04a',
+    '#b07a5a', '#7f8fb5', '#b9778d', '#8b9a6d', '#5f8f9c', '#a08bb5'
+  ];
+
+  function chartColor(index) {
+    return CHART_COLORS[((index % CHART_COLORS.length) + CHART_COLORS.length) % CHART_COLORS.length];
+  }
+
+  function shortMoney(value) {
+    const n = Number(value) || 0;
+    if (Math.abs(n) >= 100000) return '₹' + (n / 100000).toFixed(1) + 'L';
+    if (Math.abs(n) >= 1000) return '₹' + (n / 1000).toFixed(1) + 'k';
+    return '₹' + Math.round(n);
+  }
+
+  function truncate(text, limit) {
+    const value = String(text == null ? '' : text);
+    return value.length > limit ? value.slice(0, Math.max(1, limit - 1)) + '…' : value;
+  }
+
+  // Pie/donut chart rendered with a conic gradient so it inherits the theme
+  // palette and needs no chart library.
+  function donutChart(entries, options) {
+    const opts = options || {};
+    const rows = (entries || []).filter((entry) => Number(entry.value) > 0);
+    if (!rows.length) return empty(opts.emptyMessage || 'No data for this period.');
+    const total = rows.reduce((sum, entry) => sum + (Number(entry.value) || 0), 0);
+    let cursor = 0;
+    const stops = rows.map((entry, index) => {
+      const start = cursor;
+      cursor += ((Number(entry.value) || 0) / total) * 100;
+      return chartColor(index) + ' ' + start.toFixed(2) + '% ' + cursor.toFixed(2) + '%';
+    });
+    const ring = 'conic-gradient(' + stops.join(', ') + ')';
+
+    const legend = rows.map((entry, index) => {
+      const share = total ? Math.round(((Number(entry.value) || 0) / total) * 100) : 0;
+      return '<li class="donut-legend-row">' +
+        '<span class="donut-swatch" style="background:' + chartColor(index) + '"></span>' +
+        '<span class="donut-legend-copy"><strong>' + esc(entry.label) + '</strong>' +
+        (entry.note ? '<small>' + esc(entry.note) + '</small>' : '') + '</span>' +
+        '<span class="donut-legend-value">' +
+        esc(entry.display != null ? entry.display : shortMoney(entry.value)) +
+        '<small>' + share + '%</small></span>' +
+        '</li>';
+    }).join('');
+
+    return '<div class="donut-wrap">' +
+      '<div class="donut" style="background:' + ring + '" role="img" aria-label="' +
+      esc(opts.ariaLabel || 'Share breakdown') + '">' +
+      '<div class="donut-hole"><strong>' +
+      esc(opts.centerValue != null ? opts.centerValue : shortMoney(total)) + '</strong>' +
+      '<span>' + esc(opts.centerLabel || 'Total') + '</span></div>' +
+      '</div>' +
+      '<ul class="donut-legend">' + legend + '</ul>' +
+      '</div>';
+  }
+
+  // SVG line/area chart for the sales trend.
+  function lineChart(points, options) {
+    const opts = options || {};
+    if (!points.length) return empty(opts.emptyMessage || 'No data for this period.');
+    // A narrower viewBox on small screens keeps the tick text legible once the
+    // SVG is scaled down to fit the card.
+    const narrow = typeof window !== 'undefined' && window.innerWidth < 640;
+    const width = narrow ? 480 : 600;
+    const height = 240;
+    const pad = { top: 18, right: 14, bottom: 30, left: narrow ? 62 : 54 };
+    const innerW = width - pad.left - pad.right;
+    const innerH = height - pad.top - pad.bottom;
+    const max = Math.max.apply(null, points.map((point) => Number(point.value) || 0).concat([1]));
+    const stepX = points.length > 1 ? innerW / (points.length - 1) : 0;
+    const coords = points.map((point, index) => {
+      const x = pad.left + (points.length > 1 ? index * stepX : innerW / 2);
+      const y = pad.top + innerH - ((Number(point.value) || 0) / max) * innerH;
+      return { x, y, point };
+    });
+    const line = coords.map((coord, index) =>
+      (index ? 'L' : 'M') + coord.x.toFixed(1) + ',' + coord.y.toFixed(1)).join(' ');
+    const baseline = (pad.top + innerH).toFixed(1);
+    const area = line + ' L' + coords[coords.length - 1].x.toFixed(1) + ',' + baseline +
+      ' L' + coords[0].x.toFixed(1) + ',' + baseline + ' Z';
+
+    const grid = [0, 0.25, 0.5, 0.75, 1].map((ratio) => {
+      const y = pad.top + innerH - ratio * innerH;
+      return '<line x1="' + pad.left + '" y1="' + y.toFixed(1) + '" x2="' + (width - pad.right) +
+        '" y2="' + y.toFixed(1) + '" class="chart-grid-line"/>' +
+        '<text x="' + (pad.left - 8) + '" y="' + (y + 3.5).toFixed(1) +
+        '" class="chart-axis-label" text-anchor="end">' + esc(shortMoney(max * ratio)) + '</text>';
+    }).join('');
+
+    const every = Math.max(1, Math.ceil(points.length / (narrow ? 5 : 8)));
+    const xLabels = coords.map((coord, index) => (index % every === 0 || index === coords.length - 1)
+      ? '<text x="' + coord.x.toFixed(1) + '" y="' + (height - 8) +
+        '" class="chart-axis-label" text-anchor="middle">' + esc(coord.point.label) + '</text>'
+      : '').join('');
+
+    const dots = coords.map((coord) =>
+      '<circle cx="' + coord.x.toFixed(1) + '" cy="' + coord.y.toFixed(1) + '" r="3" class="chart-dot">' +
+      '<title>' + esc(coord.point.title || (coord.point.label + ': ' + money(coord.point.value))) +
+      '</title></circle>').join('');
+
+    return '<div class="line-chart-wrap">' +
+      '<svg class="line-chart" viewBox="0 0 ' + width + ' ' + height + '" role="img" aria-label="' +
+      esc(opts.ariaLabel || 'Sales trend line chart') + '">' +
+      '<defs><linearGradient id="narius-trend-fill" x1="0" y1="0" x2="0" y2="1">' +
+      '<stop offset="0%" style="stop-color:var(--brand);stop-opacity:0.36"/>' +
+      '<stop offset="100%" style="stop-color:var(--brand);stop-opacity:0.02"/>' +
+      '</linearGradient></defs>' +
+      grid +
+      '<path class="chart-area" d="' + area + '"/>' +
+      '<path class="chart-line" d="' + line + '"/>' +
+      dots + xLabels + '</svg>' +
+      (opts.footer ? '<div class="line-chart-foot">' + opts.footer + '</div>' : '') +
+      '</div>';
+  }
+
+  // Vertical bar graph (columns) for grouped categories.
+  function columnChart(entries, options) {
+    const opts = options || {};
+    if (!entries.length) return empty(opts.emptyMessage || 'No data for this period.');
+    const max = Math.max.apply(null, entries.map((entry) => Number(entry.value) || 0).concat([1]));
+    return '<div class="column-chart" role="img" aria-label="' +
+      esc(opts.ariaLabel || 'Category bar chart') + '">' + entries.map((entry) => {
+      const value = Number(entry.value) || 0;
+      const height = value ? Math.max(6, Math.round((value / max) * 118)) : 2;
+      return '<div class="column-col" title="' + esc(entry.label + ': ' + money(value)) + '">' +
+        '<strong>' + esc(entry.display != null ? entry.display : shortMoney(value)) + '</strong>' +
+        '<div class="column-bar" style="height:' + height + 'px"></div>' +
+        '<span>' + esc(truncate(entry.label, 12)) + '</span></div>';
+    }).join('') + '</div>';
+  }
+
+  // Horizontal stacked bar for small status breakdowns.
+  function stackedBar(segments, options) {
+    const opts = options || {};
+    const rows = (segments || []).filter((segment) => Number(segment.value) > 0);
+    if (!rows.length) return empty(opts.emptyMessage || 'No data for this period.');
+    const total = rows.reduce((sum, segment) => sum + (Number(segment.value) || 0), 0);
+    const bar = rows.map((segment, index) => {
+      const share = ((Number(segment.value) || 0) / total) * 100;
+      return '<span class="stacked-segment" style="width:' + share.toFixed(2) + '%;background:' +
+        chartColor(index) + '" title="' + esc(segment.label + ': ' + segment.value) + '"></span>';
+    }).join('');
+    const legend = rows.map((segment, index) =>
+      '<li><span class="donut-swatch" style="background:' + chartColor(index) + '"></span>' +
+      esc(segment.label) + ' <strong>' + esc(String(segment.value)) + '</strong></li>').join('');
+    return '<div class="stacked-chart"><div class="stacked-bar">' + bar + '</div>' +
+      '<ul class="stacked-legend">' + legend + '</ul></div>';
+  }
+
   async function analyticsPage() {
     const bounds = await window.db.getBillDateBounds().catch(() => ({ first: null, last: null }));
     const today = startOfDay(new Date());
@@ -1863,18 +2015,16 @@
         wrap.innerHTML = empty('No completed bills in this period.');
         return;
       }
-      wrap.innerHTML = '<div class="trend-chart">' + keys.map((key, i) => {
-        const value = values[i];
+      wrap.innerHTML = lineChart(keys.map((key, i) => {
         const label = monthly
           ? new Date(key + '-01T00:00:00').toLocaleDateString('en-IN', { month: 'short', year: '2-digit' })
           : shortDate(key + 'T00:00:00');
-        return '<div class="trend-col" title="' + esc(label + ': ' + money(value)) + '">' +
-          '<span class="trend-value">' + (value ? Math.round(value) : '') + '</span>' +
-          '<div class="trend-bar" style="height:' + (value ? Math.max(3, Math.round(pct(value, max) * 1.3)) : 0) + 'px"></div>' +
-          '<span class="trend-label">' + esc(label) + '</span></div>';
-      }).join('') + '</div>' +
-        '<div class="trend-legend"><span>Highest day/month: ' + money(max) + '</span>' +
-        '<span>Total: ' + money(d.sales) + '</span></div>';
+        return { label, value: values[i], title: label + ': ' + money(values[i]) };
+      }), {
+        ariaLabel: 'Sales trend, ' + (monthly ? 'by month' : 'by day'),
+        footer: '<span>Highest ' + (monthly ? 'month' : 'day') + ': <strong>' + money(max) + '</strong></span>' +
+          '<span>Total: <strong>' + money(d.sales) + '</strong></span>'
+      });
     }
 
     function renderPayments(d) {
@@ -1882,9 +2032,17 @@
       if (!wrap) return;
       const note = $('split-note');
       if (note) note.textContent = 'Split payments are allocated per method';
-      wrap.innerHTML = barList(d.payments.length
-        ? d.payments.map((row) => ({ label: paymentLabel(row.method), value: row.amount, note: row.count + ' payment(s)' }))
-        : [], { emptyMessage: 'No payments in this period.' });
+      wrap.innerHTML = donutChart(d.payments.map((row) => ({
+        label: paymentLabel(row.method),
+        value: row.amount,
+        display: money(row.amount),
+        note: row.count + ' payment(s)'
+      })), {
+        centerLabel: 'Collected',
+        centerValue: shortMoney(d.payments.reduce((sum, row) => sum + (Number(row.amount) || 0), 0)),
+        ariaLabel: 'Payment method share',
+        emptyMessage: 'No payments in this period.'
+      });
     }
 
     function renderOrderTypes(d) {
@@ -1895,10 +2053,16 @@
         wrap.innerHTML = empty('No completed bills in this period.');
         return;
       }
-      wrap.innerHTML = '<div class="split-summary">' + d.orderTypes.map((row) =>
-        '<div class="split-row"><span>' + esc(row.label) + ' <span class="text-muted">' + row.count + ' bill(s)</span></span>' +
-        '<strong>' + money(row.amount) + '</strong></div>').join('') +
-        '<div class="split-total"><span>Total</span><span>' + money(d.sales) + '</span></div></div>';
+      wrap.innerHTML = donutChart(d.orderTypes.map((row) => ({
+        label: row.label,
+        value: row.amount,
+        display: money(row.amount),
+        note: row.count + ' bill(s)'
+      })), {
+        centerLabel: 'Bills · ' + total,
+        centerValue: shortMoney(d.sales),
+        ariaLabel: 'Dine-in versus takeaway share'
+      });
     }
 
     function renderProducts(d) {
@@ -1910,15 +2074,20 @@
       }
       const category = $('category-container');
       if (category) {
-        category.innerHTML = barList(d.categories.map((row) => ({
-          label: row.name, value: row.revenue, note: row.qty + ' sold'
-        })), { emptyMessage: 'No category sales in this period.' });
+        category.innerHTML = columnChart(d.categories.slice(0, 10).map((row) => ({
+          label: row.name, value: row.revenue
+        })), { emptyMessage: 'No category sales in this period.', ariaLabel: 'Sales by category bar chart' });
       }
     }
 
     function renderOrders(d) {
       const wrap = $('orders-summary-container');
       if (!wrap) return;
+      const statusBar = stackedBar([
+        { label: 'New', value: d.kots.new },
+        { label: 'Preparing', value: d.kots.preparing },
+        { label: 'Ready', value: d.kots.ready }
+      ], { emptyMessage: 'No open kitchen tickets.' });
       wrap.innerHTML = '<div class="split-summary">' +
         '<div class="split-row"><span>Orders created</span><strong>' + d.orders.total + '</strong></div>' +
         '<div class="split-row"><span>Finalized with a bill</span><strong>' + d.orders.billed + '</strong></div>' +
@@ -1926,9 +2095,8 @@
         '<div class="split-row"><span>Value of unbilled orders</span><strong>' + money(d.orders.openValue) + '</strong></div>' +
         '<div class="split-row"><span>Kitchen tickets (KOT)</span><strong>' + d.kots.total + '</strong></div>' +
         '<div class="split-row"><span>Items sent to kitchen</span><strong>' + d.kots.items + '</strong></div>' +
-        '<div class="split-row"><span>New / preparing / ready</span><strong>' +
-        d.kots.new + ' / ' + d.kots.preparing + ' / ' + d.kots.ready + '</strong></div>' +
-        '</div>';
+        '</div>' +
+        '<h3 class="chart-subtitle">Kitchen ticket status</h3>' + statusBar;
     }
 
     function renderVoids(d) {

@@ -29,7 +29,6 @@
 
     <div class="app-body">
       <aside class="sidebar">
-        <div class="sidebar-brand"><img class="sidebar-wordmark" src="assets/brand/narius-logo-white.png" alt="NARIUS By Abhinash"></div>
         <ul class="sidebar-nav">
           <li><a href="dashboard.html" class="active"><span class="nav-icon" data-icon="dashboard"></span> Dashboard</a></li>
           <li><a href="billing.html"><span class="nav-icon" data-icon="billing"></span> New Billing</a></li>
@@ -51,7 +50,14 @@
             <h1>Dashboard</h1>
             <p id="dash-today-label">Today's business at a glance.</p>
           </div>
-          <a class="btn btn-outline btn-small dash-header-action" href="sales.html">Sales history</a>
+          <div class="dash-header-side">
+            <span class="dash-devices" data-presence role="status" aria-live="polite" title="Devices connected right now">
+              <span class="dash-devices-dot" aria-hidden="true"></span>
+              <strong data-device-count>1</strong>
+              <span data-device-label>device online</span>
+            </span>
+            <a class="btn btn-outline btn-small dash-header-action" href="sales.html">Sales history</a>
+          </div>
         </header>
 
         <section class="dash-stats" aria-label="Key metrics">

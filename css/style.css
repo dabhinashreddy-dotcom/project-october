@@ -379,35 +379,6 @@ button, input, select, textarea {
   overflow-y: auto;
 }
 
-.sidebar-brand {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 0 8px 4px;
-  color: #fff;
-  font-weight: 750;
-  letter-spacing: 0.4px;
-}
-
-/* White wordmark for the dark sidebar. Constrain it so the 5.5:1 artwork
-   fits the 244px rail and the collapsed rail. */
-.sidebar-wordmark {
-  display: block;
-  height: 28px;
-  width: auto;
-  max-width: 100%;
-  object-fit: contain;
-}
-
-/* In the collapsed rail, crop the wordmark to its leading "N" so the
-   brand still reads instead of shrinking to an illegible sliver. */
-.app-wrapper.sidebar-collapsed .sidebar-wordmark {
-  width: 46px;
-  height: 22px;
-  object-fit: cover;
-  object-position: left center;
-}
-
 .sidebar-nav {
   list-style: none;
   margin: 0;
@@ -1096,8 +1067,6 @@ kbd {
   overflow-x: hidden;
 }
 
-.app-wrapper.sidebar-collapsed .sidebar-brand { justify-content: center; padding: 0 0 4px; }
-.app-wrapper.sidebar-collapsed .sidebar-brand > span { display: none; }
 .app-wrapper.sidebar-collapsed .sidebar-nav a {
   justify-content: center;
   gap: 0;
@@ -2603,57 +2572,6 @@ body.modal-open { overflow: hidden; }
   height: 100%;
   border-radius: 999px;
   background: linear-gradient(90deg, var(--brand), var(--brand-strong));
-}
-
-.trend-chart {
-  display: flex;
-  align-items: flex-end;
-  gap: 5px;
-  min-height: 200px;
-  padding: 18px 2px 0;
-  overflow-x: auto;
-  border-bottom: 1px solid var(--border);
-}
-
-.trend-col {
-  flex: 1 0 28px;
-  min-width: 28px;
-  max-width: 70px;
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-  align-items: center;
-  gap: 4px;
-}
-
-.trend-value { height: 13px; font-size: 9.5px; color: var(--text-muted); }
-
-.trend-bar {
-  width: 100%;
-  max-width: 34px;
-  min-height: 0;
-  border-radius: 4px 4px 0 0;
-  background: linear-gradient(180deg, var(--brand), var(--brand-strong));
-  transition: opacity var(--transition);
-}
-
-.trend-col:hover .trend-bar { opacity: 0.75; }
-
-.trend-label {
-  font-size: 9.5px;
-  color: var(--text-muted);
-  white-space: nowrap;
-  padding-bottom: 5px;
-}
-
-.trend-legend {
-  display: flex;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
-  margin-top: 8px;
-  font-size: 12px;
-  color: var(--text-muted);
 }
 
 .split-summary { display: flex; flex-direction: column; gap: 10px; }
@@ -5419,3 +5337,246 @@ body[data-page="billing"] .cart-scroll .cart-block.accordion-block {
 
 .accordion-block .cart-block-head h2 { flex: 1 1 auto; }
 .accordion-block .accordion-toggle { width: 100%; user-select: none; }
+
+/* ----------------------------------------------- analytics chart set --- */
+
+.donut-wrap {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  flex-wrap: wrap;
+}
+
+.donut {
+  position: relative;
+  flex: 0 0 auto;
+  width: 164px;
+  height: 164px;
+  border-radius: 50%;
+}
+
+.donut-hole {
+  position: absolute;
+  inset: 25%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  padding: 4px;
+  border-radius: 50%;
+  background: var(--surface);
+  text-align: center;
+}
+
+.donut-hole strong { font-size: 16px; font-weight: 800; letter-spacing: -0.3px; }
+.donut-hole span { font-size: 9.5px; font-weight: 700; letter-spacing: 0.5px; text-transform: uppercase; color: var(--text-muted); }
+
+.donut-legend {
+  flex: 1 1 180px;
+  min-width: 168px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.donut-legend-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+}
+
+.donut-swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  flex: 0 0 auto;
+}
+
+.donut-legend-copy { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
+.donut-legend-copy strong { font-weight: 650; }
+.donut-legend-copy small { font-size: 10.5px; color: var(--text-muted); }
+
+.donut-legend-value {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  font-size: 12.5px;
+  font-weight: 750;
+  white-space: nowrap;
+}
+
+.donut-legend-value small { font-size: 10px; font-weight: 600; color: var(--text-muted); }
+
+.line-chart-wrap { min-width: 0; }
+
+.line-chart {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.chart-grid-line { stroke: var(--border); stroke-width: 1; }
+.chart-axis-label { fill: var(--text-muted); font-size: 10px; font-weight: 600; }
+.chart-dot { fill: var(--surface); stroke: var(--brand-strong); stroke-width: 2; }
+
+.line-chart-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.column-chart {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-around;
+  gap: 8px;
+  padding-top: 8px;
+  min-height: 158px;
+}
+
+.column-col {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+}
+
+.column-col strong { font-size: 10px; font-weight: 700; color: var(--text-secondary); white-space: nowrap; }
+
+.column-bar {
+  width: 100%;
+  max-width: 44px;
+  min-height: 2px;
+  border-radius: 5px 5px 2px 2px;
+  background: linear-gradient(180deg, var(--brand), var(--brand-strong));
+}
+
+.column-col span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 9.5px;
+  color: var(--text-muted);
+}
+
+.stacked-chart { margin-top: 4px; }
+
+.stacked-bar {
+  display: flex;
+  height: 12px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--surface-3);
+}
+
+.stacked-segment { height: 100%; }
+.stacked-segment + .stacked-segment { box-shadow: inset 1px 0 0 var(--surface); }
+
+.stacked-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
+.stacked-legend li { display: flex; align-items: center; gap: 6px; }
+.stacked-legend strong { color: var(--text); }
+
+.chart-subtitle {
+  margin: 16px 0 8px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.7px;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+@media (max-width: 560px) {
+  .donut-wrap { justify-content: center; }
+  .donut { width: 138px; height: 138px; }
+  .donut-legend { flex-basis: 100%; }
+  .column-col span { font-size: 9px; }
+}
+
+.chart-area { fill: url(#narius-trend-fill); }
+.chart-line {
+  fill: none;
+  stroke: var(--brand-strong);
+  stroke-width: 2.5;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+
+/* Devices currently signed in (Supabase Realtime presence). */
+.dash-header-side {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.dash-devices {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 11px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.dash-devices strong { font-size: 13px; font-weight: 800; color: var(--text); }
+
+.dash-devices-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--success);
+  box-shadow: 0 0 0 3px var(--success-soft);
+  animation: dash-presence-pulse 2.4s ease-in-out infinite;
+}
+
+@keyframes dash-presence-pulse {
+  0%, 100% { box-shadow: 0 0 0 2px var(--success-soft); }
+  50% { box-shadow: 0 0 0 5px var(--success-soft); }
+}
+
+@media (max-width: 760px) {
+  .dash-header-side { width: 100%; justify-content: space-between; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dash-devices-dot { animation: none; }
+}
+
+/* The line chart's text is sized in SVG user units, so it shrinks with the
+   container. Enlarge it on small screens to stay readable. */
+@media (max-width: 640px) {
+  .chart-axis-label { font-size: 13px; }
+  .line-chart-foot { font-size: 11.5px; }
+}

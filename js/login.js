@@ -426,6 +426,140 @@
     return false;
   };
 
+  // ------------------------------------------------------------- presence
+  // "Devices online" uses Realtime presence rather than a database table: every
+  // open authenticated page joins one channel and tracks a stable per-browser
+  // id. Nothing is written to Supabase, and a device disappears automatically
+  // when its last tab closes.
+
+  function deviceId() {
+    try {
+      let id = localStorage.getItem('narius_device_id');
+      if (!id) {
+        id = 'dev-' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+        localStorage.setItem('narius_device_id', id);
+      }
+      return id;
+    } catch (_) {
+      return 'dev-temporary';
+    }
+  }
+
+  function deviceLabel() {
+    const ua = String(navigator.userAgent || '');
+    const os = /Android/i.test(ua) ? 'Android'
+      : /iPhone|iPad|iPod/i.test(ua) ? 'iOS'
+      : /Windows/i.test(ua) ? 'Windows'
+      : /Mac OS X/i.test(ua) ? 'Mac'
+      : /Linux/i.test(ua) ? 'Linux'
+      : 'Device';
+    const browser = /Edg\//i.test(ua) ? 'Edge'
+      : /OPR\//i.test(ua) ? 'Opera'
+      : /Chrome\//i.test(ua) ? 'Chrome'
+      : /Safari\//i.test(ua) ? 'Safari'
+      : /Firefox\//i.test(ua) ? 'Firefox'
+      : 'Browser';
+    return os + ' · ' + browser;
+  }
+
+  function pageName() {
+    const file = (location.pathname.split('/').pop() || 'dashboard.html').toLowerCase();
+    if (file === 'billing.html') return 'New Billing';
+    return file.replace(/\.html$/, '').replace(/(^|-)([a-z])/g, (match, dash, letter) => (dash ? ' ' : '') + letter.toUpperCase());
+  }
+
+  function paintPresence() {
+    const presence = window.nariusPresence || { count: 1, devices: [] };
+    const label = presence.count === 1 ? 'device online' : 'devices online';
+    document.querySelectorAll('[data-device-count]').forEach((el) => { el.textContent = String(presence.count); });
+    document.querySelectorAll('[data-device-label]').forEach((el) => { el.textContent = label; });
+    document.querySelectorAll('[data-presence]').forEach((el) => {
+      const detail = (presence.devices || []).map((device) => {
+        const pages = device.pages && device.pages.length ? device.pages.join(', ') : device.page;
+        return device.label + (device.user ? ' · ' + device.user : '') + (pages ? ' — ' + pages : '');
+      });
+      el.title = presence.count + ' device(s) connected right now' + (detail.length ? '\n' + detail.join('\n') : '');
+      el.setAttribute('aria-label', presence.count + ' device(s) online');
+    });
+    window.dispatchEvent(new CustomEvent('narius:presence', { detail: presence }));
+  }
+
+  function startPresence(user) {
+    if (window.__nariusPresenceStarted) return;
+    window.__nariusPresenceStarted = true;
+    // One presence key per tab, so a second tab of the same browser enriches
+    // the device's details instead of overwriting them. The count still
+    // groups by the stable device id, not by tab.
+    const self = {
+      id: deviceId(),
+      tab: 'tab-' + Math.random().toString(36).slice(2, 10),
+      label: deviceLabel(),
+      user: (user && user.username) || '',
+      page: pageName(),
+      since: Date.now()
+    };
+    window.nariusPresence = { count: 1, devices: [self], selfId: self.id };
+    paintPresence();
+
+    const client = getClient();
+    if (!client || typeof client.channel !== 'function') return;
+    let channel;
+    try {
+      channel = client.channel('narius-presence', {
+        config: { presence: { key: self.id + ':' + self.tab } }
+      });
+    } catch (_) {
+      return;
+    }
+
+    channel.on('presence', { event: 'sync' }, () => {
+      let state = {};
+      try { state = channel.presenceState() || {}; } catch (_) {}
+      const byDevice = {};
+      Object.keys(state).forEach((key) => {
+        (state[key] || []).forEach((meta) => {
+          const deviceKey = meta.device || key.split(':')[0];
+          if (!byDevice[deviceKey]) {
+            byDevice[deviceKey] = {
+              id: deviceKey,
+              label: meta.label || 'Device',
+              user: meta.user || '',
+              page: meta.page || '',
+              pages: [],
+              since: Number(meta.since) || 0
+            };
+          }
+          const device = byDevice[deviceKey];
+          if (meta.page && device.pages.indexOf(meta.page) === -1) device.pages.push(meta.page);
+          if (meta.user && !device.user) device.user = meta.user;
+          const since = Number(meta.since) || 0;
+          if (since && (!device.since || since < device.since)) device.since = since;
+        });
+      });
+      const devices = Object.keys(byDevice).map((key) => byDevice[key]);
+      if (!devices.length) devices.push(self);
+      window.nariusPresence = { count: devices.length, devices, selfId: self.id };
+      paintPresence();
+    });
+
+    channel.subscribe((status) => {
+      if (status !== 'SUBSCRIBED') return;
+      try {
+        channel.track({
+          device: self.id,
+          label: self.label,
+          user: self.user,
+          page: self.page,
+          since: self.since
+        }).catch(() => {});
+      } catch (_) {}
+    });
+
+    window.addEventListener('pagehide', () => {
+      try { channel.untrack(); } catch (_) {}
+    });
+  }
+
   // ----------------------------------------------------------- page wiring
 
   function registerServiceWorker() {
@@ -469,6 +603,8 @@
 
     const user = await window.requireLogin();
     if (!user) return null;
+
+    startPresence(user);
 
     // Refresh connection state and replay any bills queued while offline.
     if (window.db) {
