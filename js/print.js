@@ -20,7 +20,6 @@
   'use strict';
 
   const locks = new Set();
-  const FOOTER = 'Powered via NARIUS By Abhinash';
 
   function esc(value) {
     return String(value == null ? '' : value)
@@ -119,11 +118,12 @@
   function kotCss(width) {
     const is58 = width === 58;
     const pad = is58 ? '2.6mm 3mm 3mm' : '3mm 3.5mm 4mm';
-    return '@page{size:' + width + 'mm auto;margin:0}' +
+    return openSauceFaces() +
+      '@page{size:' + width + 'mm auto;margin:0}' +
       '*{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}' +
       'html,body{margin:0;padding:0;background:#fff;color:#000}' +
-      'body{width:' + width + 'mm;font-family:Arial,Helvetica,sans-serif}' +
-      '.kot{width:' + width + 'mm;padding:' + pad + ';font-size:' + (is58 ? '10.5px' : '12px') + ';line-height:1.28;overflow-wrap:anywhere}' +
+      'body{width:' + width + 'mm;font-family:"Open Sauce Sans","Open Sans","Segoe UI",Arial,sans-serif}' +
+      '.kot{width:' + width + 'mm;padding:' + pad + ';font-family:inherit;font-size:' + (is58 ? '10.5px' : '12px') + ';line-height:1.28;overflow-wrap:anywhere}' +
       '.kot-top{display:flex;justify-content:space-between;align-items:flex-start;gap:3mm;border-bottom:2px solid #000;padding-bottom:1.4mm}' +
       '.kot-heading{min-width:0}' +
       '.kot-title{font-size:' + (is58 ? '15px' : '18px') + ';font-weight:800;line-height:1.1;letter-spacing:.3px;white-space:nowrap}' +
@@ -153,71 +153,171 @@
 
   // ---------------------------------------------------------------- receipt
 
-  function receiptCss(width) {
-    const is58 = width === 58;
+  // The receipt CSS is shared by the 80mm and 58mm tickets. Only the sizes and
+  // the two column widths change; the order of every block is fixed by the
+  // markup in js/receipt.js. Black on white only - thermal printers dither
+  // colour to mud.
+  function openSauceFaces() {
     const fontBase = new URL('assets/fonts/', location.href).href;
-    return '@font-face{font-family:"Narius Receipt";src:url("' + fontBase + 'Mukta-Regular.ttf") format("truetype");font-weight:400 600;font-style:normal}' +
-      '@font-face{font-family:"Narius Receipt";src:url("' + fontBase + 'Mukta-Bold.ttf") format("truetype");font-weight:700 900;font-style:normal}' +
+    const face = (file, weight) =>
+      '@font-face{font-family:"Open Sauce Sans";src:url("' + fontBase + file +
+      '") format("woff");font-weight:' + weight + ';font-style:normal;font-display:block}';
+    return face('OpenSauceSans-Regular.woff', 400) +
+      face('OpenSauceSans-SemiBold.woff', 600) +
+      face('OpenSauceSans-Bold.woff', 700) +
+      face('OpenSauceSans-ExtraBold.woff', 800);
+  }
+
+  function receiptCss(width, design) {
+    // The reference ticket is a fixed 1240px-wide artwork for an 80mm roll.
+    // Every dimension below is expressed in that artwork's pixels and scaled
+    // only by the physical paper width, so 58mm is the same design at 72.5%.
+    // The designer can stretch type and vertical rhythm without moving the
+    // paper edges; all defaults keep the approved reference exactly.
+    const unit = 0.2438404877 * (width / 80);
+    const settings = design || {};
+    const type = Math.min(1.15, Math.max(0.88, Number(settings.type_scale) || 1));
+    const space = Math.min(1.35, Math.max(0.75, Number(settings.space_scale) || 1));
+    const u = (n) => (n * unit).toFixed(3) + 'px';
+    const f = (n) => (n * unit * type).toFixed(3) + 'px';
+    // Vertical rhythm is multiplied by the selected block's --rc-space when
+    // the designer changes that element's line spacing. The fallback keeps
+    // every block at the approved reference spacing.
+    const v = (n) => 'calc(' + (n * unit * space).toFixed(3) + 'px * var(--rc-space,1))';
+    const stackMeta = type > 1.05;
+    return openSauceFaces() +
       '@page{size:' + width + 'mm auto;margin:0}' +
       '*{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}' +
       'html,body{margin:0;padding:0;background:#fff;color:#000}' +
-      'body{width:' + width + 'mm;font-family:"Narius Receipt","Segoe UI","Noto Sans",Arial,sans-serif}' +
-      '.receipt{width:' + width + 'mm;padding:' + (is58 ? '3.4mm 3mm 3.2mm' : '4.6mm 4.2mm 4mm') + ';' +
-      'font-size:' + (is58 ? '9.8px' : '10.8px') + ';font-weight:500;line-height:1.34;overflow-wrap:anywhere;word-break:break-word;background:#fff;color:#000}' +
-      '.receipt-head{text-align:center;padding:0 .4mm}' +
-      '.receipt-logo{display:block;width:auto;height:auto;max-width:' + (is58 ? '36mm' : '53mm') + ';max-height:' +
-      (is58 ? '18mm' : '22mm') + ';margin:0 auto ' + (is58 ? '1.8mm' : '2.2mm') + ';object-fit:contain}' +
-      '.receipt-business{font-size:' + (is58 ? '14px' : '15.5px') + ';font-weight:800;line-height:1.16;letter-spacing:.1px;margin:0 0 .8mm}' +
-      '.receipt-address,.receipt-contact{margin:0;font-size:' + (is58 ? '8.6px' : '9.3px') + ';font-weight:650;line-height:1.34;color:#000}' +
-      '.receipt-rule{border-top:1px dashed #000;margin:' + (is58 ? '2mm' : '2.4mm') + ' 0}' +
-      '.receipt-rule-tight{margin:1.8mm 0 1.4mm}' +
-      '.receipt-highlight{display:flex;align-items:stretch;gap:' + (is58 ? '1.8mm' : '2mm') + ';margin:0 0 ' + (is58 ? '1.8mm' : '2.2mm') + '}' +
-      '.receipt-token-block{display:flex;flex-direction:column;align-items:center;justify-content:center;' +
-      'border:2px solid #000;padding:' + (is58 ? '1mm 2mm' : '1.2mm 2.6mm') + ';min-width:' + (is58 ? '17mm' : '20mm') + '}' +
-      '.receipt-token-label{font-size:' + (is58 ? '8px' : '8.4px') + ';letter-spacing:1.1px;text-transform:uppercase;font-weight:800;color:#000}' +
-      '.receipt-token{font-size:' + (is58 ? '23px' : '28px') + ';line-height:1;font-weight:800;letter-spacing:.5px;font-variant-numeric:tabular-nums}' +
-      '.receipt-bill-block{flex:1;display:flex;flex-direction:column;align-items:flex-end;justify-content:center;text-align:right;min-width:0}' +
-      '.receipt-bill-label{font-size:' + (is58 ? '8px' : '8.6px') + ';letter-spacing:1px;text-transform:uppercase;font-weight:800;color:#000}' +
-      '.receipt-bill-no{font-size:' + (is58 ? '17px' : '21px') + ';line-height:1.08;font-weight:800;font-variant-numeric:tabular-nums}' +
-      '.receipt-meta{display:flex;flex-direction:column;gap:' + (is58 ? '.6mm' : '.8mm') + '}' +
-      '.receipt-meta-row{display:flex;justify-content:space-between;gap:2.6mm;font-size:' + (is58 ? '9.4px' : '10px') + ';line-height:1.32}' +
-      '.receipt-meta-key{color:#000;font-weight:700;white-space:nowrap}' +
-      '.receipt-meta-value{text-align:right;font-weight:700;min-width:0}' +
-      '.receipt-items{display:flex;flex-direction:column;padding:0 .2mm}' +
-      '.receipt-item{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:2.6mm;padding:' + (is58 ? '1.4mm' : '1.7mm') + ' 0;' +
-      'border-bottom:1px dotted #000;break-inside:avoid}' +
-      '.receipt-item:last-child{border-bottom:0}' +
-      '.receipt-item-name{grid-column:1/-1;font-size:' + (is58 ? '10.4px' : '11.2px') + ';font-weight:800;line-height:1.28;overflow-wrap:anywhere}' +
-      '.receipt-item-name em{font-style:normal;font-weight:650;color:#000}' +
-      '.receipt-item-meta{grid-column:1;font-size:' + (is58 ? '9.2px' : '9.8px') + ';font-weight:650;color:#000;align-self:end;font-variant-numeric:tabular-nums;padding-top:.4mm}' +
-      '.receipt-item-amount{grid-column:2;font-size:' + (is58 ? '10px' : '10.6px') + ';font-weight:800;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums;align-self:end;padding-top:.4mm}' +
-      '.receipt-addon{grid-column:1/-1;font-size:' + (is58 ? '8.6px' : '9px') + ';font-weight:650;color:#000;padding-left:2.4mm;line-height:1.3}' +
-      '.receipt-item-note{grid-column:1/-1;font-size:' + (is58 ? '8.8px' : '9.2px') + ';color:#000;padding-left:2.4mm;font-weight:750;line-height:1.3}' +
-      '.receipt-totals{display:flex;flex-direction:column;gap:' + (is58 ? '.7mm' : '1mm') + ';font-size:' + (is58 ? '9.8px' : '10.4px') + ';font-weight:650}' +
-      '.receipt-totals>div{display:flex;justify-content:space-between;gap:2.6mm}' +
-      '.receipt-totals>div>span:last-child{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums;font-weight:750}' +
-      '.receipt-total{font-size:' + (is58 ? '19px' : '23px') + ';font-weight:800;border-top:2px solid #000;padding-top:' + (is58 ? '1.3mm' : '1.6mm') + ';margin-top:' + (is58 ? '.7mm' : '1mm') + ';letter-spacing:.1px;line-height:1.1}' +
-      '.receipt-payment{font-weight:800;font-size:' + (is58 ? '10.2px' : '10.8px') + ';margin-top:.4mm}' +
-      '.receipt-pay-line{padding-left:2.6mm;font-size:' + (is58 ? '9.2px' : '9.7px') + ';color:#000;font-weight:650}' +
-      '.receipt-balance{font-weight:800}' +
-      '.receipt-void{border:2px solid #000;text-align:center;font-weight:800;letter-spacing:1px;padding:1.4mm;margin:1.8mm 0;font-size:11px}' +
-      '.receipt-note{border:1px solid #000;padding:1.4mm;margin:1.8mm 0;font-size:' + (is58 ? '8.6px' : '9.2px') + ';font-weight:650;line-height:1.34}' +
-      '.receipt-version{text-align:center;font-size:7.2px;font-weight:700;color:#000;margin-top:.8mm}' +
-      '.receipt-qr{text-align:center;margin-top:' + (is58 ? '1.6mm' : '2mm') + ';break-inside:avoid}' +
-      '.receipt-qr img{display:block;width:' + (is58 ? '23mm' : '28mm') + ';height:' +
-      (is58 ? '23mm' : '28mm') + ';margin:0 auto;image-rendering:pixelated}' +
-      '.receipt-qr p{margin:' + (is58 ? '.9mm' : '1.1mm') + ' 0 0;font-size:' + (is58 ? '8.6px' : '9.2px') + ';font-weight:800;color:#000;line-height:1.3}' +
-      '.receipt-footer{margin-top:1.4mm;text-align:center;font-size:' + (is58 ? '8.2px' : '9px') + ';font-weight:800;letter-spacing:.15px;color:#000;line-height:1.3}' +
-      '.receipt-footer a{color:#000;text-decoration:none}' +
-      '.receipt-empty{font-size:' + (is58 ? '9px' : '9.4px') + ';color:#000;margin:0}' +
+      'body{width:' + width + 'mm;font-family:"Open Sauce Sans","Open Sans","Segoe UI",Arial,sans-serif}' +
+      'img{max-width:100%}' +
+      '.receipt{width:' + width + 'mm;padding:' + v(54) + ' ' + u(114) + ' ' + v(45) + ' ' + u(80) + ';' +
+      'background:#fff;color:#000;font-family:inherit;font-weight:700;' +
+      'font-size:' + f(40) + ';line-height:1.2;text-align:left;overflow-wrap:break-word}' +
+      '.rc-logo{display:block;width:' + u(301) + ';height:' + u(287) + ';object-fit:contain;' +
+      'margin:0 0 ' + v(46) + ' calc(50% - ' + u(138) + ');filter:grayscale(1)}' +
+      '.rc-head{display:flex;align-items:flex-end;justify-content:space-between;margin:0}' +
+      '.rc-token-box{display:flex;align-items:center;flex:0 0 auto;width:' + f(431) + ';height:' + f(88) + ';' +
+      'border:' + u(3.5) + ' solid #000;border-radius:' + u(6) + ';padding-left:' + f(39) + '}' +
+      '.rc-token{font-size:' + f(60) + ';font-weight:800;line-height:1;letter-spacing:0;' +
+      'white-space:nowrap;font-variant-numeric:tabular-nums}' +
+      '.rc-billno{font-size:' + f(45) + ';font-weight:800;line-height:1;margin-right:' + u(126) + ';' +
+      'letter-spacing:' + f(0.33) + ';white-space:nowrap;font-variant-numeric:tabular-nums}' +
+      '.rc-meta{display:grid;grid-template-columns:' + u(617) + ' minmax(0,1fr);' +
+      'margin:' + v(20) + ' 0 0 ' + u(-3) + ';font-size:' + f(40) + ';font-weight:700;line-height:' + f(52) + ';' +
+      'letter-spacing:' + f(0.56) + '}' +
+      '.rc-meta-col{min-width:0}' +
+      '.rc-meta-right{text-align:left}' +
+      '.rc-meta-single{grid-template-columns:minmax(0,1fr)}' +
+      '.rc-block-stacked .rc-meta{grid-template-columns:minmax(0,1fr)}' +
+      '.rc-block-stacked .rc-meta-right{text-align:left}' +
+      '.rc-block[data-size] .rc-line{white-space:normal;flex-wrap:wrap}' +
+      '.rc-block[data-size] .rc-key,.rc-block[data-size] .rc-val{white-space:normal}' +
+      '.rc-line{display:flex;gap:' + u(8) + ';align-items:baseline;white-space:nowrap}' +
+      '.rc-key{white-space:nowrap}' +
+      '.rc-val{min-width:0;font-weight:700;overflow-wrap:anywhere}' +
+      '.rc-items{display:block;margin-top:' + v(40) + '}' +
+      '.rc-item-head{position:relative;display:grid;grid-template-columns:minmax(0,1fr) ' + u(80) + ' ' + u(281) + ';' +
+      'padding:' + v(11.5) + ' 0 ' + v(11.1) + ';font-size:' + f(37) + ';font-weight:700;line-height:1.2;' +
+      'letter-spacing:' + f(0.81) + '}' +
+      '.rc-item-head::before,.rc-item-head::after{content:"";position:absolute;left:' + u(2) + ';right:' + u(1) + ';' +
+      'height:' + u(3.5) + ';background:#000}' +
+      '.rc-item-head::before{top:0}' +
+      '.rc-item-head::after{bottom:0}' +
+      '.rc-item-head span:first-child{margin-left:' + u(-3) + '}' +
+      '.rc-item-head span:nth-child(2){text-align:center;transform:translateX(' + f(13.5) + ')}' +
+      '.rc-item-head span:nth-child(3){text-align:right;padding-right:' + u(28) + '}' +
+      '.rc-item{padding:' + v(20) + ' 0 ' + v(6) + ';break-inside:avoid}' +
+      '.rc-main{display:grid;grid-template-columns:minmax(0,1fr) ' + u(80) + ' ' + u(281) + ';align-items:baseline}' +
+      '.rc-name{margin-left:' + u(-6) + ';font-size:' + f(51) + ';font-weight:800;line-height:' + f(53) + ';' +
+      'letter-spacing:' + f(0.61) + ';overflow-wrap:anywhere}' +
+      '.rc-qty{font-size:' + f(51) + ';font-weight:800;line-height:' + f(53) + ';text-align:center;' +
+      'transform:translateX(' + f(1) + ');font-variant-numeric:tabular-nums}' +
+      '.rc-price{font-size:' + f(51) + ';font-weight:800;line-height:' + f(53) + ';text-align:right;' +
+      'white-space:nowrap;padding-right:' + u(10) + ';font-variant-numeric:tabular-nums}' +
+      '.rc-addon{display:grid;grid-template-columns:minmax(0,1fr) ' + u(281) + ';padding-left:' + u(36) + ';' +
+      'margin-top:' + v(10) + ';font-size:' + f(43) + ';font-weight:700;line-height:' + f(45) + ';' +
+      'letter-spacing:' + f(0.34) + '}' +
+      '.rc-addon-name{min-width:0;overflow-wrap:anywhere}' +
+      '.rc-addon-price{text-align:right;white-space:nowrap;padding-right:' + u(11) + ';font-variant-numeric:tabular-nums}' +
+      '.rc-item:nth-child(3) .rc-addon{margin-top:' + v(13) + '}' +
+      '.rc-item:nth-child(4){margin-top:' + v(4) + '}' +
+      '.rc-item:nth-child(4) .rc-addon{margin-top:' + v(18) + '}' +
+      '.rc-item-note{padding-left:' + u(36) + ';margin-top:' + v(10) + ';font-size:' + f(40) + ';font-weight:600;line-height:1.22;overflow-wrap:anywhere}' +
+      '.rc-subtotal{display:flex;justify-content:space-between;border-top:' + u(3.5) + ' solid #000;' +
+      'margin-top:' + v(18) + ';padding:' + v(7) + ' ' + u(9) + ' 0 0;font-size:' + f(38) + ';font-weight:700;line-height:1.2}' +
+      '.rc-subtotal span:first-child{margin-left:' + u(-6) + ';letter-spacing:' + f(0.5) + '}' +
+      '.rc-subtotal span:last-child,.rc-adjust span:last-child{text-align:right;white-space:nowrap;' +
+      'font-variant-numeric:tabular-nums}' +
+      '.rc-adjust{display:flex;justify-content:space-between;margin-top:' + v(8) + ';padding-right:' + u(12) + ';' +
+      'font-size:' + f(38) + ';font-weight:700;line-height:1.2}' +
+      '.rc-total{display:flex;align-items:baseline;justify-content:space-between;margin:' + v(7) + ' 0 0;' +
+      'font-size:' + f(80) + ';font-weight:800;line-height:1;font-variant-numeric:tabular-nums}' +
+      '.rc-total span:first-child{font-size:' + f(80) + ';letter-spacing:' + f(3.9) + ';margin-left:' + u(-4) + '}' +
+      '.rc-total span:last-child{white-space:nowrap;padding-right:' + u(3) + '}' +
+      '.rc-payment{font-size:' + f(35) + ';font-weight:700;margin:' + v(6) + ' 0 0 ' + u(-3) + ';line-height:1.2;' +
+      'letter-spacing:' + f(0.36) + '}' +
+      '.rc-payline{display:flex;justify-content:space-between;padding-left:' + u(36) + ';' +
+      'margin-top:' + v(6) + ';font-size:' + f(35) + ';font-weight:700;line-height:1.2}' +
+      '.rc-payline span:last-child{white-space:nowrap;font-variant-numeric:tabular-nums}' +
+      '.rc-balance{font-weight:800}' +
+      '.rc-note{border:' + u(3.5) + ' solid #000;padding:' + v(14) + ';margin-top:' + v(22) + ';' +
+      'font-size:' + f(34) + ';font-weight:700;line-height:1.25}' +
+      '.rc-void{border:' + u(3.5) + ' solid #000;text-align:center;font-weight:800;letter-spacing:' + f(6) + ';' +
+      'padding:' + v(12) + ';margin:0 0 ' + v(24) + ';font-size:' + f(44) + '}' +
+      '.rc-qr{text-align:center;margin-top:' + v(19) + ';break-inside:avoid}' +
+      '.rc-qr img{display:block;width:' + u(244) + ';height:' + u(246) + ';margin:0 auto;' +
+      'transform:translateX(' + u(-2) + ');image-rendering:pixelated}' +
+      '.rc-qr-caption{margin-top:' + v(22) + ';font-size:' + f(33) + ';font-weight:700;line-height:1.2;' +
+      'letter-spacing:' + f(0.14) + '}' +
+      '.rc-footer{margin-top:' + v(11) + ';text-align:center;font-size:' + f(31) + ';font-weight:700;line-height:1.2;' +
+      'letter-spacing:' + f(0.55) + '}' +
+      '.rc-footer a{color:#000;text-decoration:none}' +
+      '.rc-empty{padding:' + v(20) + ' 0;font-size:' + f(38) + '}' +
+      (stackMeta ? '.rc-meta{grid-template-columns:minmax(0,1fr)}.rc-meta-right{text-align:left}' : '') +
+      '.receipt[data-logo-align="left"] .rc-logo{margin-left:0}' +
+      '.receipt[data-logo-align="right"] .rc-logo{margin-left:auto;margin-right:0}' +
+      '.receipt[data-meta-align="center"] .rc-meta-col{text-align:center}' +
+      '.receipt[data-meta-align="center"] .rc-line{justify-content:center}' +
+      '.receipt[data-meta-align="right"] .rc-meta-col{text-align:right}' +
+      '.receipt[data-meta-align="right"] .rc-line{justify-content:flex-end}' +
+      '.receipt[data-payment-align="center"] .rc-payment{text-align:center}' +
+      '.receipt[data-payment-align="right"] .rc-payment{text-align:right}' +
+      '.receipt[data-qr-align="left"] .rc-qr{text-align:left}' +
+      '.receipt[data-qr-align="left"] .rc-qr img{margin-left:0}' +
+      '.receipt[data-qr-align="right"] .rc-qr{text-align:right}' +
+      '.receipt[data-qr-align="right"] .rc-qr img{margin-right:0}' +
+      '.receipt[data-footer-align="left"] .rc-footer{text-align:left}' +
+      '.receipt[data-footer-align="right"] .rc-footer{text-align:right}' +
       '@media print{body{width:' + width + 'mm}.receipt{width:' + width + 'mm;box-shadow:none}}';
+  }
+
+  function cachedDesign() {
+    // Old bills were saved before the designer existed, so they carry no
+    // design in their snapshot. Use the last saved design from this device.
+    try {
+      const raw = localStorage.getItem('narius_receipt_design');
+      return raw ? JSON.parse(raw) : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function resolveDesign(profile, business) {
+    const base = window.NariusReceipt && typeof window.NariusReceipt.normalizeDesign === 'function'
+      ? window.NariusReceipt.normalizeDesign
+      : (value) => value || {};
+    if (profile && profile.receipt_design) return base(profile.receipt_design);
+    if (business && business.receipt_design) return base(business.receipt_design);
+    const cached = cachedDesign();
+    return cached ? base(cached) : base(null);
   }
 
   function receiptHtml(bill, profile, options) {
     const opts = options || {};
     if (!window.NariusReceipt || typeof window.NariusReceipt.html !== 'function') return '';
-    const width = Number(opts.width || (profile && profile.receipt_width) || 80) === 58 ? 58 : 80;
     const business = Object.assign({}, bill.business_snapshot || bill.business || {});
+    const width = Number(opts.width || (profile && profile.receipt_width) || business.receipt_width || 80) === 58 ? 58 : 80;
     if (profile) {
       if (profile.business_name) business.business_name = profile.business_name;
       if (profile.business_address) business.business_address = profile.business_address;
@@ -226,18 +326,41 @@
       if (profile.gst_number) business.gst_number = profile.gst_number;
       if (profile.business_logo_url) business.business_logo_url = profile.business_logo_url;
       if (profile.tax_name) business.tax_name = profile.tax_name;
+      if (profile.qr_caption) business.qr_caption = profile.qr_caption;
       if (profile.receipt_width) business.receipt_width = profile.receipt_width;
       // The secure bill QR is compulsory and cannot be disabled by a profile.
       business.show_qr = true;
     }
-    business.bill_footer = FOOTER;
+    const design = resolveDesign(profile, business);
+    business.receipt_design = design;
     const body = window.NariusReceipt.html(
       Object.assign({}, bill, { business }),
-      { width, token: bill.public_token || opts.token }
+      { width, business }
     );
     return '<!DOCTYPE html><html><head><meta charset="utf-8">' +
       '<title>Bill ' + esc(bill.bill_no) + '</title>' +
-      '<style>' + receiptCss(width) + '</style></head><body>' + body + '</body></html>';
+      '<style>' + receiptCss(width, design) + '</style></head><body>' + body + '</body></html>';
+  }
+
+  // A standalone receipt document with the bill QR already inlined, so a
+  // preview never shows the blank placeholder while the image loads.
+  function receiptHtmlWithQr(bill, profile, options) {
+    let html = receiptHtml(bill, profile, options);
+    if (!html || !bill || !bill.public_token || !window.NariusQR) return html;
+    try {
+      const url = new URL('bill.html?token=' + encodeURIComponent(bill.public_token), location.href).href;
+      const data = window.NariusQR.toDataURL(url, {
+        margin: 1,
+        size: 560,
+        errorCorrectionLevel: 'M',
+        color: { dark: '#000000', light: '#FFFFFF' }
+      });
+      html = html.replace(
+        '<img data-bill-qr alt="QR code to view this bill">',
+        '<img data-bill-qr alt="QR code to view this bill" src="' + data + '">'
+      );
+    } catch (_) {}
+    return html;
   }
 
   function printReceipt(bill, profile, options) {
@@ -317,6 +440,8 @@
     kotHtml,
     printKot,
     receiptHtml,
+    receiptHtmlWithQr,
+    receiptCss,
     printReceipt,
     formatToken,
     money

@@ -1,4 +1,4 @@
-// ============================================================================
+﻿// ============================================================================
 // NARIUS By Abhinash - Service worker
 // Network-first for pages and app code so deploys are picked up immediately;
 // cache only as an offline fallback.
@@ -8,7 +8,7 @@
 // this cache, so a lost phone cannot expose financial data from Cache Storage.
 // ============================================================================
 
-const CACHE_NAME = 'narius-v18';
+const CACHE_NAME = 'narius-v30';
 const CORE = [
   './',
   './index.html',
@@ -42,10 +42,12 @@ const CORE = [
   './js/orders.js',
   './js/kots.js',
   './js/whatsapp.js',
+  './js/product-picker.js',
   './js/pages.js',
   './js/export.js',
   './js/sounds.js',
   './js/sticky-note.js',
+  './js/calculator.js',
   './js/pwa.js',
   './js/qrcode.min.js',
   './js/qr.js',
@@ -59,6 +61,10 @@ const CORE = [
   './assets/icons/apple-touch-icon.png',
   './assets/fonts/Mukta-Regular.ttf',
   './assets/fonts/Mukta-Bold.ttf',
+  './assets/fonts/OpenSauceSans-Regular.woff',
+  './assets/fonts/OpenSauceSans-SemiBold.woff',
+  './assets/fonts/OpenSauceSans-Bold.woff',
+  './assets/fonts/OpenSauceSans-ExtraBold.woff',
   './assets/sounds/kot-bell.wav',
   './assets/sounds/bill-printer.wav',
   './assets/brand/narius-logo.png',

@@ -594,6 +594,34 @@
     window.redirectIfLoggedIn();
   };
 
+  // Load a page-wide helper script once, then resolve even if the network
+  // fails so one optional tool can never block the rest of the page.
+  function ensureGlobalTool(id, src, globalName) {
+    return new Promise((resolve) => {
+      if (window[globalName]) {
+        resolve();
+        return;
+      }
+      const existing = document.getElementById(id);
+      const done = () => resolve();
+      if (existing) {
+        existing.addEventListener('load', done, { once: true });
+        existing.addEventListener('error', done, { once: true });
+        if (existing.dataset.loaded === '1') resolve();
+        return;
+      }
+      const script = document.createElement('script');
+      script.id = id;
+      script.src = src;
+      script.addEventListener('load', () => {
+        script.dataset.loaded = '1';
+        done();
+      }, { once: true });
+      script.addEventListener('error', done, { once: true });
+      document.body.appendChild(script);
+    });
+  }
+
   window.initProtectedPage = async function () {
     window.initTheme();
     injectNav();
@@ -634,17 +662,15 @@
       });
     }
 
-    // Global sticky note. Loaded dynamically so every protected page gets it
-    // without editing each page's script list. It never touches the database.
-    if (window.NariusSticky) {
-      window.NariusSticky.mount();
-    } else if (!document.getElementById('sticky-note-script')) {
-      const script = document.createElement('script');
-      script.id = 'sticky-note-script';
-      script.src = 'js/sticky-note.js';
-      script.onload = () => { if (window.NariusSticky) window.NariusSticky.mount(); };
-      document.body.appendChild(script);
-    }
+    // Global tools. Loaded dynamically so every protected page gets them
+    // without editing each page's script list, and loaded sequentially so the
+    // calculator icon lands directly beside the sticky-note icon. Neither tool
+    // touches the database or any business record.
+    await ensureGlobalTool('sticky-note-script', 'js/sticky-note.js', 'NariusSticky');
+    if (window.NariusSticky) window.NariusSticky.mount();
+
+    await ensureGlobalTool('calculator-script', 'js/calculator.js', 'NariusCalculator');
+    if (window.NariusCalculator) window.NariusCalculator.mount();
 
     return user;
   };

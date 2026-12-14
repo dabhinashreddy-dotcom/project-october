@@ -1,10 +1,10 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Invoice Customization - NARIUS By Abhinash</title>
-  <meta name="theme-color" content="#294538">
+  <title>Receipt Designer - NARIUS By Abhinash</title>
+  <meta name="theme-color" content="#20392f">
   <link rel="icon" href="favicon.ico" sizes="any">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="icon" href="assets/icons/favicon-32.png" type="image/png" sizes="32x32">
@@ -44,50 +44,96 @@
         <div class="sidebar-footer"><button class="btn btn-outline" id="logout-btn"><span class="nav-icon" data-icon="arrowRight"></span><span class="nav-label">Sign Out</span></button></div>
       </aside>
 
-      <main class="main-content">
-        <header class="page-header">
-          <h1>Invoice Customization</h1>
-          <p>Preview how your receipts look.</p>
+      <main class="main-content rd-main">
+        <header class="page-header rd-page-header">
+          <div>
+            <h1>Receipt Designer</h1>
+            <p>Click an element on the receipt to edit it, drag it to move, or double-click text to rewrite it. The canvas is the real print document.</p>
+          </div>
+          <div class="rd-header-actions">
+            <button class="btn btn-ghost" type="button" id="rd-reset">Reset to reference</button>
+            <button class="btn btn-primary" type="button" id="rd-save">Save design</button>
+          </div>
         </header>
 
-        <div class="dashboard-layout">
-          <div class="card">
-            <h2>Template</h2>
-            <form id="invoice-form">
-              <div class="form-group">
-                <label for="template-select">Style</label>
-                <select id="template-select">
-                  <option value="classic">Classic</option>
-                  <option value="modern">Modern</option>
-                  <option value="minimal">Minimal</option>
-                </select>
+        <div class="rd-studio">
+          <section class="rd-stage-card">
+            <div class="rd-stage-bar">
+              <div class="rd-sizes" role="radiogroup" aria-label="Receipt width">
+                <label class="rd-size">
+                  <input type="radio" name="rd-width" value="80" checked>
+                  <span><strong>80mm</strong><small>Counter printer</small></span>
+                </label>
+                <label class="rd-size">
+                  <input type="radio" name="rd-width" value="58">
+                  <span><strong>58mm</strong><small>Handheld printer</small></span>
+                </label>
               </div>
-              <div class="form-group"><label for="primary-color">Primary colour</label><input type="color" id="primary-color" value="#294538"></div>
-              <div class="form-group">
-                <label for="receipt-width">Receipt width</label>
-                <select id="receipt-width">
-                  <option value="80mm">80mm thermal</option>
-                  <option value="58mm">58mm thermal</option>
-                  <option value="A4">A4 paper</option>
-                </select>
-              </div>
-              <div class="form-group"><label><input type="checkbox" id="show-qr" checked> Show UPI QR code</label></div>
-              <div class="form-group"><label><input type="checkbox" id="show-logo" checked> Show business logo</label></div>
-              <button class="btn btn-primary" type="submit">Save Template</button>
-            </form>
-          </div>
-
-          <div class="card">
-            <h2>Preview</h2>
-            <div id="invoice-preview" style="padding:1rem;background:var(--surface-2);border:1px solid var(--border);border-radius:12px;">
-              <div data-preview-title style="text-align:center;color:#294538;font-weight:800;font-size:1.5rem;">NARIUS</div>
-              <div style="text-align:center;font-size:0.8rem;margin-top:0.35rem;color:var(--text-muted)">Invoice Preview</div>
-              <hr style="margin:1rem 0;border:0;border-top:1px solid var(--border);">
-              <div style="display:flex;justify-content:space-between;font-size:0.9rem;"><span>Sample item</span><span>₹100.00</span></div>
-              <div style="display:flex;justify-content:space-between;font-size:0.95rem;font-weight:700;margin-top:0.5rem;"><span>Total</span><span>₹100.00</span></div>
-              <div style="margin-top:1rem;font-size:0.7rem;color:var(--text-muted);text-align:center;">Thank you for your business!</div>
+              <span class="rd-live"><span class="rd-live-dot"></span>Real print document</span>
             </div>
-          </div>
+
+            <div class="rd-stage">
+              <div class="rd-preview" id="rd-preview">
+                <p class="empty-state">Building the print preview…</p>
+              </div>
+            </div>
+
+            <div class="rd-stage-foot">
+              <span id="rd-preview-note">Loading your latest bill…</span>
+              <span class="rd-preview-size" id="rd-preview-size">80mm</span>
+            </div>
+          </section>
+
+          <aside class="rd-inspector">
+            <div class="card rd-panel">
+              <div class="rd-inspector-head">
+                <div>
+                  <span class="rd-eyebrow">Selected element</span>
+                  <h2 id="rd-selection-name">Nothing selected</h2>
+                </div>
+                <button class="btn btn-ghost btn-small" type="button" id="rd-deselect" hidden>Clear</button>
+              </div>
+
+              <div id="rd-selection" class="rd-selection">
+                <p class="rd-hint">Click any part of the receipt to edit it. Drag the selected element to move it. Double-click text to change the words.</p>
+              </div>
+
+              <section class="rd-section">
+                <div class="rd-section-head">
+                  <h2>Overall type</h2>
+                  <span class="rd-tag">All text</span>
+                </div>
+                <div class="rd-range">
+                  <label for="rd-type">Font size <output id="rd-type-out" for="rd-type">100%</output></label>
+                  <input type="range" id="rd-type" min="0.88" max="1.15" step="0.01" value="1">
+                  <p class="rd-hint">Above 105% the customer/order block stacks onto separate lines instead of wrapping.</p>
+                </div>
+                <div class="rd-range">
+                  <label for="rd-space">Line spacing <output id="rd-space-out" for="rd-space">100%</output></label>
+                  <input type="range" id="rd-space" min="0.75" max="1.35" step="0.01" value="1">
+                </div>
+              </section>
+
+              <section class="rd-section">
+                <div class="rd-section-head">
+                  <h2>Layers</h2>
+                  <span class="rd-tag">Drag to reorder</span>
+                </div>
+                <ol class="rd-order" id="rd-order"></ol>
+              </section>
+
+              <details class="rd-section rd-labels">
+                <summary>
+                  <h2>All text</h2>
+                  <span class="rd-tag">Wording</span>
+                </summary>
+                <p class="rd-hint">These labels replace the fixed words on the receipt. Prices, dates, tokens and item names always come from the bill.</p>
+                <div class="rd-label-grid" id="rd-label-grid"></div>
+              </details>
+
+              <p class="rd-status" id="rd-status" role="status" aria-live="polite"></p>
+            </div>
+          </aside>
         </div>
       </main>
     </div>
@@ -95,9 +141,13 @@
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="js/supabase-client.js"></script>
+  <script src="js/qrcode.min.js"></script>
+  <script src="js/qr.js"></script>
   <script src="js/login.js"></script>
   <script src="js/icons.js"></script>
   <script src="js/db.js"></script>
+  <script src="js/receipt.js"></script>
+  <script src="js/print.js"></script>
   <script src="js/pages.js"></script>
   <script src="js/pwa.js"></script>
 </body>

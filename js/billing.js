@@ -192,20 +192,29 @@
   function renderCategoryFilters() {
     const wrap = $('category-filters');
     if (!wrap) return;
-    const keepScroll = wrap.dataset.ready ? wrap.scrollLeft : 0;
+    const keepScroll = wrap.dataset.ready ? wrap.scrollTop : 0;
     const counts = {};
     state.catalog.products.forEach((p) => {
       counts[p.category_name] = (counts[p.category_name] || 0) + 1;
     });
     const names = categoryOrder().map((c) => c.name).filter((name) => counts[name]);
-    const chips = ['<button type="button" class="chip' + (state.filter === 'all' ? ' active' : '') + '" data-filter="all">All <span>' + state.catalog.products.length + '</span></button>'];
+    const buttons = [
+      '<button type="button" class="category-btn' + (state.filter === 'all' ? ' active' : '') +
+      '" data-filter="all" role="tab" aria-selected="' + (state.filter === 'all') + '">' +
+      '<span class="category-name">All</span><span class="category-count">' + state.catalog.products.length + '</span></button>'
+    ];
     names.forEach((name) => {
-      chips.push('<button type="button" class="chip' + (state.filter === name ? ' active' : '') +
-        '" data-filter="' + esc(name) + '">' + esc(name) + ' <span>' + counts[name] + '</span></button>');
+      const active = state.filter === name;
+      buttons.push('<button type="button" class="category-btn' + (active ? ' active' : '') +
+        '" data-filter="' + esc(name) + '" role="tab" aria-selected="' + active + '">' +
+        '<span class="category-name">' + esc(name) + '</span>' +
+        '<span class="category-count">' + counts[name] + '</span></button>');
     });
-    wrap.innerHTML = chips.join('');
-    wrap.scrollLeft = keepScroll;
+    wrap.innerHTML = buttons.join('');
+    wrap.scrollTop = keepScroll;
     wrap.dataset.ready = '1';
+    const total = $('category-count');
+    if (total) total.textContent = String(names.length);
   }
 
   function productPriceLabel(product) {
@@ -232,7 +241,6 @@
       '<span class="product-price">' + productPriceLabel(product) + '</span>' +
       '</span>' +
       (qty > 0 ? '<span class="product-qty" aria-label="' + qty + ' in order">' + qty + '</span>' : '') +
-      '<span class="product-add" aria-hidden="true">' + window.nariusIcon('plus', 15) + '</span>' +
       '</div>';
   }
 
@@ -1291,6 +1299,7 @@
         bill_footer: 'Powered via NARIUS By Abhinash',
         qr_caption: String(profile.qr_caption || '').trim() || 'Scan to view Bill and Menu',
         receipt_width: Number(profile.receipt_width) || 80,
+        receipt_design: profile.receipt_design || null,
         // Compulsory secure QR on every bill, regardless of legacy settings.
         show_qr: true
       }

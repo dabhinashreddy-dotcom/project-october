@@ -53,6 +53,51 @@
     }
   }
 
+  // The customer page and the thermal printer must show the same receipt. The
+  // print module already owns the exact ticket CSS, so render its document in
+  // an iframe instead of keeping a second, drifting stylesheet on this page.
+  function mountReceipt(wrap, html, width) {
+    const frame = document.createElement('iframe');
+    frame.className = 'bill-receipt-frame';
+    frame.title = 'Bill receipt';
+    frame.setAttribute('scrolling', 'no');
+    frame.style.width = width + 'mm';
+    frame.style.height = Math.round(width * 5.8) + 'px';
+
+    const fit = () => {
+      try {
+        const inner = frame.contentDocument;
+        if (!inner || !inner.body) return;
+        // Measure the content body only. documentElement.scrollHeight is at
+        // least the iframe's own viewport, so using it would lock the frame at
+        // its initial estimated height and leave a blank strip under the bill.
+        const receipt = inner.querySelector('.receipt');
+        const height = Math.max(
+          inner.body.scrollHeight,
+          Math.ceil(inner.body.getBoundingClientRect().height),
+          receipt ? Math.ceil(receipt.getBoundingClientRect().height) : 0
+        );
+        if (height > 0) frame.style.height = Math.ceil(height + 1) + 'px';
+      } catch (_) {}
+    };
+
+    frame.addEventListener('load', () => {
+      fit();
+      try {
+        const inner = frame.contentDocument;
+        inner.querySelectorAll('img').forEach((img) => {
+          if (!img.complete) img.addEventListener('load', fit);
+        });
+        if (inner.fonts && inner.fonts.ready) inner.fonts.ready.then(fit).catch(() => {});
+      } catch (_) {}
+    });
+
+    frame.srcdoc = html;
+    wrap.innerHTML = '';
+    wrap.appendChild(frame);
+    return frame;
+  }
+
   function render(bill) {
     data = bill;
     const business = bill.business || {};
@@ -61,10 +106,16 @@
     document.title = 'Bill No. ' + bill.bill_no + (businessName ? ' - ' + businessName : '');
 
     const wrap = $('receipt');
-    // get_public_bill intentionally omits the raw token from its payload, so
-    // re-attach it for the receipt QR block (the token is already in the URL).
-    wrap.innerHTML = window.NariusReceipt.html({ ...bill, business, public_token: token }, { width, token });
-    window.NariusReceipt.paintQr(wrap, token);
+    const html = window.NariusPrint && typeof window.NariusPrint.receiptHtmlWithQr === 'function'
+      // get_public_bill omits the raw token from its payload, so re-attach it
+      // for the receipt QR block (the token is already in the URL).
+      ? window.NariusPrint.receiptHtmlWithQr({ ...bill, business, public_token: token }, null, { width })
+      : '';
+    if (!html) {
+      fail('The receipt could not be built. Reload the page and try again.');
+      return;
+    }
+    const frame = mountReceipt(wrap, html, width);
 
     const button = $('download-bill');
     if (button) button.disabled = false;
@@ -78,7 +129,7 @@
     }
     if (menuLink) menuLink.href = cafeUrl;
 
-    if (params.get('print') === '1') autoPrint(wrap);
+    if (params.get('print') === '1') autoPrint(frame);
     setupFeedback(bill);
   }
 
@@ -137,23 +188,38 @@
     });
   }
 
-  // Thermal printing is triggered from a normal page, not an iframe with a
-  // tight timer: every image (logo, QR) and the fonts must be painted first or
-  // the printed copy can miss the logo.
-  async function autoPrint(root) {
-    const images = Array.from(root.querySelectorAll('img'));
-    await Promise.all(images.map((img) => (img.complete && img.naturalWidth
+  // Thermal printing is triggered from the receipt document itself, not the
+  // customer page around it: the menu, feedback form and download button must
+  // never reach the printer. Wait for the logo, QR and fonts so the ticket is
+  // never missing ink.
+  async function autoPrint(frame) {
+    if (!frame) return;
+    const waitForLoad = () => new Promise((resolve) => {
+      try {
+        const inner = frame.contentDocument;
+        if (inner && inner.readyState === 'complete') return resolve();
+      } catch (_) {}
+      frame.addEventListener('load', resolve, { once: true });
+    });
+    await waitForLoad();
+    let inner = null;
+    try { inner = frame.contentDocument; } catch (_) {}
+    if (!inner) return;
+    try {
+      if (inner.fonts && inner.fonts.ready) await inner.fonts.ready;
+    } catch (_) {}
+    await Promise.all(Array.from(inner.images || []).map((img) => (img.complete && img.naturalWidth
       ? Promise.resolve()
       : new Promise((resolve) => {
           img.addEventListener('load', resolve, { once: true });
           img.addEventListener('error', resolve, { once: true });
           setTimeout(resolve, 4000);
         }))));
-    try {
-      if (document.fonts && document.fonts.ready) await document.fonts.ready;
-    } catch (_) {}
     setTimeout(() => {
-      try { window.print(); } catch (_) {}
+      try {
+        frame.contentWindow.focus();
+        frame.contentWindow.print();
+      } catch (_) {}
     }, 250);
   }
 
