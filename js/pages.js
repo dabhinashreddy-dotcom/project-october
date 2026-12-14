@@ -222,32 +222,25 @@
       });
     }
 
-    function receiptPreviewHtml(bill, width) {
-      if (!window.NariusReceipt || typeof window.NariusReceipt.html !== 'function') return '';
-      return window.NariusReceipt.html(bill, { width });
+    // The size picker preview is the print document itself, rendered inside an
+    // iframe, so the cashier sees exactly what the thermal printer will get.
+    function receiptPreviewHtml(bill, width, printProfile) {
+      return receiptPrintHtmlWithQr(bill, width, printProfile);
     }
 
     // Build a standalone receipt document with the bill QR already inlined, so
     // the print-preview window never shows a blank QR placeholder.
-    function receiptPrintHtmlWithQr(bill, width) {
-      if (!window.NariusPrint || typeof window.NariusPrint.receiptHtml !== 'function') return '';
-      let html = window.NariusPrint.receiptHtml(bill, null, { width });
-      if (bill.public_token && window.NariusQR) {
-        try {
-          const url = new URL('bill.html?token=' + encodeURIComponent(bill.public_token), location.href).href;
-          const data = window.NariusQR.toDataURL(url, {
-            margin: 1,
-            size: 560,
-            errorCorrectionLevel: 'M',
-            color: { dark: '#000000', light: '#FFFFFF' }
-          });
-          html = html.replace(
-            '<img data-bill-qr alt="QR code to view this bill">',
-            '<img data-bill-qr alt="QR code to view this bill" src="' + data + '">'
-          );
-        } catch (_) {}
-      }
-      return html;
+    function receiptPrintHtmlWithQr(bill, width, printProfile) {
+      if (!window.NariusPrint || typeof window.NariusPrint.receiptHtmlWithQr !== 'function') return '';
+      return window.NariusPrint.receiptHtmlWithQr(bill, printProfile || null, { width });
+    }
+
+    // Reprints follow the latest saved design, not the design frozen when the
+    // bill was first created. Only the design fields are overridden; the bill's
+    // own saved business identity, numbers and totals stay untouched.
+    function savedDesignProfile(profile) {
+      if (!profile || !profile.receipt_design) return null;
+      return { receipt_design: profile.receipt_design, receipt_width: profile.receipt_width };
     }
 
     // Reprinting an existing sale opens a size picker first. It re-renders the
@@ -256,7 +249,15 @@
       if (!window.NariusPrint || typeof window.NariusPrint.printReceipt !== 'function') {
         return toast('The print module did not load. Reload the page and try again.', 'error');
       }
-      let width = Number(bill.business_snapshot && bill.business_snapshot.receipt_width) === 58 ? 58 : 80;
+      let savedProfile = null;
+      try { savedProfile = await window.db.getBusinessProfile(); } catch (_) {}
+      const printProfile = savedDesignProfile(savedProfile);
+      const savedWidth = Number(printProfile && printProfile.receipt_width);
+      let width = Number(
+        savedWidth === 58 || savedWidth === 80
+          ? savedWidth
+          : (bill.business_snapshot && bill.business_snapshot.receipt_width)
+      ) === 58 ? 58 : 80;
       const number = bill.bill_no != null ? bill.bill_no : bill.bill_number;
       const token = tokenText(bill.token_no);
 
@@ -288,10 +289,38 @@
             const sizeLabel = $('reprint-preview-size');
             const setPreview = () => {
               if (!preview) return;
-              preview.innerHTML = receiptPreviewHtml(bill, width) || '<p class="empty-state">Could not build the preview.</p>';
-              if (window.NariusReceipt && window.NariusReceipt.paintQr) {
-                try { window.NariusReceipt.paintQr(preview, bill.public_token); } catch (_) {}
+              const doc = receiptPreviewHtml(bill, width, printProfile);
+              if (!doc) {
+                preview.innerHTML = '<p class="empty-state">Could not build the preview.</p>';
+                return;
               }
+              const frame = document.createElement('iframe');
+              frame.className = 'reprint-frame';
+              frame.title = 'Receipt preview at ' + width + 'mm';
+              frame.setAttribute('scrolling', 'no');
+              frame.style.width = width + 'mm';
+              frame.style.height = Math.round(width * 5.6) + 'px';
+              const fit = () => {
+                try {
+                  const inner = frame.contentDocument;
+                  if (!inner || !inner.body) return;
+                  const height = Math.max(inner.body.scrollHeight, inner.documentElement.scrollHeight);
+                  if (height > 0) frame.style.height = Math.ceil(height) + 'px';
+                } catch (_) {}
+              };
+              frame.addEventListener('load', () => {
+                fit();
+                try {
+                  const inner = frame.contentDocument;
+                  inner.querySelectorAll('img').forEach((img) => {
+                    if (!img.complete) img.addEventListener('load', fit);
+                  });
+                  if (inner.fonts && inner.fonts.ready) inner.fonts.ready.then(fit).catch(() => {});
+                } catch (_) {}
+              });
+              frame.srcdoc = doc;
+              preview.innerHTML = '';
+              preview.appendChild(frame);
               preview.dataset.width = String(width);
               if (sizeLabel) sizeLabel.textContent = width + 'mm';
               // Scroll anchoring can jump the preview to the QR when the logo
@@ -314,7 +343,7 @@
             if (card) card.scrollTop = 0;
 
             $('reprint-open')?.addEventListener('click', () => {
-              const html = receiptPrintHtmlWithQr(bill, width);
+              const html = receiptPrintHtmlWithQr(bill, width, printProfile);
               if (!html) return toast('Could not build the preview.', 'error');
               let win = null;
               try {
@@ -351,7 +380,7 @@
               try {
                 await setPrintStatus(bill.id, 'requested');
               } catch (_) {}
-              const started = window.NariusPrint.printReceipt(bill, null, {
+              const started = window.NariusPrint.printReceipt(bill, printProfile, {
                 width,
                 onPrinted: async () => {
                   try {
@@ -447,339 +476,39 @@
     // -------------------------------------------------------------- editing
     async function openEdit(bill) {
       if (bill.voided_at) return toast('A cancelled bill cannot be edited.', 'error');
+      if (!window.NariusBillEditor) {
+        return toast('The bill editor did not load. Reload the page and try again.', 'error');
+      }
       let full;
+      let catalog = null;
+      let profile = null;
       try {
         full = await window.db.getBillFull(bill.id);
       } catch (error) {
         return toast('Could not load bill: ' + error.message, 'error');
       }
-
-      let catalog = null;
       try {
         catalog = await window.db.getCatalog();
       } catch (_) {
-        catalog = null;
+        catalog = { products: [], categories: [] };
       }
-      const products = (catalog && catalog.products) || [];
+      try {
+        profile = await window.db.getBusinessProfile();
+      } catch (_) {
+        profile = null;
+      }
 
-      let keySeq = 0;
-      const items = (full.items || []).map((item) => ({
-        key: keySeq++,
-        product_id: item.product_id || null,
-        product_name: item.product_name || item.name || 'Item',
-        variant_name: item.variant_name || null,
-        hsn_code: item.hsn_code || null,
-        unit: item.unit || 'pcs',
-        quantity: Number(item.quantity) || 1,
-        unit_price: Number(item.unit_price) || 0,
-        tax_rate: Number(item.tax_rate) || 0,
-        addons_total: Number(item.addons_total) || 0,
-        addons: (item.addons || []).map((addon) => ({ ...addon }))
-      }));
-
-      const findProduct = (id) => products.find((product) => String(product.id) === String(id));
-
-      const availableAddons = (item) => {
-        const product = findProduct(item.product_id);
-        if (!product || !Array.isArray(product.addons)) return [];
-        const out = [];
-        product.addons.forEach((group) => {
-          (group.options || []).forEach((option) => {
-            out.push({
-              name: group.name,
-              option: option.name,
-              price: Number(option.price) || 0,
-              quantity: 1
-            });
-          });
-        });
-        return out;
-      };
-
-      const addonsTotal = (item) => (item.addons || [])
-        .reduce((sum, addon) => sum + (Number(addon.price) || 0) * (Number(addon.quantity) || 1), 0);
-
-      const productSelectHtml = (item) => {
-        const saved = item.product_id && !findProduct(item.product_id)
-          ? '<option value="__keep__" selected>' + esc(item.product_name) + ' (saved item)</option>'
-          : (!item.product_id ? '<option value="__keep__" selected>' + esc(item.product_name) + ' (custom)</option>' : '');
-        const options = products.map((product) =>
-          '<option value="' + esc(product.id) + '"' +
-          (String(product.id) === String(item.product_id) ? ' selected' : '') + '>' +
-          esc(product.name) + ' · ' + money(product.selling_price) + '</option>').join('');
-        return '<select class="table-input edit-product-select" data-product-select="' + item.key + '" aria-label="Product">' +
-          saved + options + '</select>';
-      };
-
-      const addonListHtml = (item) => {
-        if (!item.addons || !item.addons.length) return '<span class="text-muted">No add-ons</span>';
-        return '<div class="edit-addon-list">' + item.addons.map((addon, index) =>
-          '<span class="edit-addon-chip"><span>+ ' + esc(addon.option || addon.name || 'Add-on') +
-          (Number(addon.price) ? ' ' + money(addon.price) : '') +
-          (Number(addon.quantity) > 1 ? ' ×' + Number(addon.quantity) : '') +
-          '</span><button type="button" data-remove-addon="' + item.key + ':' + index +
-          '" aria-label="Remove add-on">×</button></span>').join('') + '</div>';
-      };
-
-      const addonPickerHtml = (item) => {
-        const list = availableAddons(item);
-        if (!list.length) return '';
-        return '<div class="edit-addon-add">' +
-          '<select data-addon-picker="' + item.key + '" aria-label="Add an add-on">' +
-          '<option value="">Add an add-on…</option>' +
-          list.map((addon, index) => '<option value="' + index + '">' +
-            esc(addon.name) + ' · ' + esc(addon.option) + ' +' + money(addon.price) + '</option>').join('') +
-          '</select>' +
-          '<button type="button" class="btn btn-outline btn-small" data-add-addon="' + item.key + '">Add</button>' +
-          '</div>';
-      };
-
-      const rowHtml = (item) =>
-        '<tr data-item="' + item.key + '">' +
-        '<td>' + productSelectHtml(item) +
-        (item.variant_name ? '<br><span class="text-muted">' + esc(item.variant_name) + '</span>' : '') +
-        '<div class="edit-item-addons">' + addonListHtml(item) + '</div>' +
-        addonPickerHtml(item) +
-        '</td>' +
-        '<td><input type="number" class="table-input" data-qty min="1" step="1" value="' + item.quantity + '"></td>' +
-        '<td><input type="number" class="table-input" data-price min="0" step="0.01" value="' + item.unit_price + '"></td>' +
-        '<td class="text-right" data-line-total>' + money((item.unit_price + item.addons_total) * item.quantity) + '</td>' +
-        '<td class="text-right"><button type="button" class="btn btn-ghost btn-small" data-remove-item="' + item.key + '">Remove</button></td>' +
-        '</tr>';
-
-      const productOptions = products.length
-        ? products.map((product) =>
-          '<option value="' + esc(product.id) + '">' + esc(product.name) +
-          ' · ' + money(product.selling_price) + '</option>').join('')
-        : '<option value="">No products available</option>';
-
-      openModal(
-        '<div class="modal-head"><div><h2>Edit bill</h2><p>Bill No. ' +
-        esc(full.bill_no != null ? full.bill_no : full.bill_number) + ' · changes are audited, stock and payments are corrected.</p></div>' +
-        '<button type="button" class="icon-btn" data-modal-close aria-label="Close">' + window.nariusIcon('close', 18) + '</button></div>' +
-        '<div class="edit-bill-grid">' +
-        '<div class="field"><label for="edit-phone">Customer phone</label>' +
-        '<input type="tel" id="edit-phone" value="' + esc(full.customer_phone || '') + '" placeholder="10-digit phone"></div>' +
-        '<div class="field"><label for="edit-name">Customer name</label>' +
-        '<input type="text" id="edit-name" value="' + esc(full.customer_name || '') + '"></div>' +
-        '<div class="field"><label for="edit-order-type">Order type</label>' +
-        '<select id="edit-order-type">' +
-        '<option value="dine_in"' + (full.order_type === 'dine_in' ? ' selected' : '') + '>Dine-in</option>' +
-        '<option value="takeaway"' + (full.order_type === 'takeaway' ? ' selected' : '') + '>Takeaway</option>' +
-        '</select></div>' +
-        '<div class="field"><label for="edit-table">Table no.</label>' +
-        '<input type="text" id="edit-table" maxlength="12" value="' + esc(full.table_no || '') + '"></div>' +
-        '<div class="field"><label for="edit-method">Payment method</label>' +
-        '<select id="edit-method">' +
-        ['cash', 'upi', 'card', 'credit', 'other'].map((m) =>
-          '<option value="' + m + '"' + (full.payment_method === m ? ' selected' : '') + '>' +
-          esc(paymentLabel(m)) + '</option>').join('') +
-        '</select></div>' +
-        '<div class="field"><label for="edit-discount">Discount (₹)</label>' +
-        '<input type="number" id="edit-discount" min="0" step="0.01" value="' + (Number(full.discount_amount) || 0) + '"></div>' +
-        '</div>' +
-        (products.length
-          ? '<div class="edit-add-row"><div class="field grow"><label for="edit-add-product">Add a product</label>' +
-            '<select id="edit-add-product">' + productOptions + '</select></div>' +
-            '<button type="button" class="btn btn-outline" id="edit-add-item">Add item</button></div>'
-          : '') +
-        '<div class="table-wrapper"><table class="data-table edit-items-table"><thead><tr>' +
-        '<th>Item</th><th>Qty</th><th>Unit price</th><th class="text-right">Line</th><th></th>' +
-        '</tr></thead><tbody id="edit-items-body">' + items.map(rowHtml).join('') + '</tbody></table></div>' +
-        '<p class="edit-items-empty empty-state"' + (items.length ? ' hidden' : '') + '>Add at least one item before saving.</p>' +
-        '<div class="edit-totals" id="edit-totals"></div>' +
-        '<div class="field mt-2"><label for="edit-notes">Bill note <span class="optional">optional</span></label>' +
-        '<textarea id="edit-notes" rows="2" maxlength="300">' + esc(full.notes || '') + '</textarea></div>' +
-        '<div class="field"><label for="edit-reason">Reason for edit <span class="required">Required</span></label>' +
-        '<input type="text" id="edit-reason" maxlength="160" placeholder="e.g. wrong quantity entered"></div>' +
-        '<p class="form-error" id="edit-error" hidden></p>' +
-        '<div class="modal-foot"><button type="button" class="btn btn-ghost" data-modal-close>Cancel</button>' +
-        '<button type="button" class="btn btn-primary" id="edit-save">Save changes</button></div>',
-        {
-          after: () => {
-            const tbody = $('edit-items-body');
-            const emptyRow = document.querySelector('.edit-items-empty');
-
-            const recalc = () => {
-              let subtotal = 0;
-              let tax = 0;
-              items.forEach((item) => {
-                const row = tbody?.querySelector('[data-item="' + item.key + '"]');
-                if (!row) return;
-                item.quantity = Math.max(1, Number(row.querySelector('[data-qty]').value) || 1);
-                item.unit_price = Math.max(0, Number(row.querySelector('[data-price]').value) || 0);
-                const line = (item.unit_price + item.addons_total) * item.quantity;
-                subtotal += line;
-                tax += line * (item.tax_rate / 100);
-                row.querySelector('[data-line-total]').textContent = money(line);
-              });
-              const discount = Math.min(Math.max(Number($('edit-discount')?.value) || 0, 0), subtotal + tax);
-              const total = Math.max(0, subtotal + tax - discount);
-              const box = $('edit-totals');
-              if (box) {
-                box.innerHTML =
-                  '<div><span>Subtotal</span><span>' + money(subtotal) + '</span></div>' +
-                  '<div><span>Tax</span><span>' + money(tax) + '</span></div>' +
-                  '<div><span>Discount</span><span>-' + money(discount) + '</span></div>' +
-                  '<div class="edit-total"><span>Total</span><span>' + money(total) + '</span></div>';
-              }
-              if (emptyRow) emptyRow.hidden = items.length > 0;
-              return { subtotal: round2(subtotal), tax: round2(tax), discount: round2(discount), total: round2(total) };
-            };
-
-            const renderItems = () => {
-              if (!tbody) return;
-              tbody.innerHTML = items.map(rowHtml).join('');
-              recalc();
-            };
-
-            tbody?.addEventListener('input', (event) => {
-              if (event.target.matches('[data-qty], [data-price]')) recalc();
-            });
-
-            tbody?.addEventListener('click', (event) => {
-              const removeAddon = event.target.closest('[data-remove-addon]');
-              if (removeAddon) {
-                const parts = String(removeAddon.dataset.removeAddon || '').split(':');
-                const item = items.find((row) => String(row.key) === parts[0]);
-                if (item && item.addons) {
-                  item.addons.splice(Number(parts[1]), 1);
-                  item.addons_total = addonsTotal(item);
-                  renderItems();
-                }
-                return;
-              }
-              const addAddon = event.target.closest('[data-add-addon]');
-              if (addAddon) {
-                const item = items.find((row) => String(row.key) === addAddon.dataset.addAddon);
-                if (!item) return;
-                const picker = tbody?.querySelector('[data-addon-picker="' + item.key + '"]');
-                const index = Number(picker ? picker.value : -1);
-                const list = availableAddons(item);
-                if (Number.isInteger(index) && index >= 0 && list[index]) {
-                  item.addons = item.addons || [];
-                  item.addons.push({ ...list[index] });
-                  item.addons_total = addonsTotal(item);
-                  renderItems();
-                }
-                return;
-              }
-              const remove = event.target.closest('[data-remove-item]');
-              if (remove) {
-                const index = items.findIndex((row) => String(row.key) === remove.dataset.removeItem);
-                if (index >= 0) {
-                  items.splice(index, 1);
-                  renderItems();
-                }
-              }
-            });
-
-            tbody?.addEventListener('change', (event) => {
-              const select = event.target.closest('[data-product-select]');
-              if (!select) return;
-              const item = items.find((row) => String(row.key) === String(select.dataset.productSelect));
-              const product = findProduct(select.value);
-              if (!item || !product) return;
-              item.product_id = product.id || null;
-              item.product_name = product.name;
-              item.variant_name = null;
-              item.hsn_code = product.hsn_code || null;
-              item.unit = 'pcs';
-              item.unit_price = Number(product.selling_price) || 0;
-              item.tax_rate = Number(product.gst_rate) || 0;
-              item.addons = [];
-              item.addons_total = 0;
-              renderItems();
-            });
-
-            $('edit-add-item')?.addEventListener('click', () => {
-              const id = $('edit-add-product')?.value;
-              const product = products.find((row) => String(row.id) === String(id));
-              if (!product) return;
-              items.push({
-                key: keySeq++,
-                product_id: product.id || null,
-                product_name: product.name,
-                variant_name: null,
-                hsn_code: product.hsn_code || null,
-                unit: 'pcs',
-                quantity: 1,
-                unit_price: Number(product.selling_price) || 0,
-                tax_rate: Number(product.gst_rate) || 0,
-                addons_total: 0,
-                addons: []
-              });
-              renderItems();
-            });
-
-            $('edit-discount')?.addEventListener('input', recalc);
-            recalc();
-
-            $('edit-save')?.addEventListener('click', async () => {
-              const reason = ($('edit-reason')?.value || '').trim();
-              if (!reason) return formError('edit-error', 'Enter a reason for this change.');
-              if (!items.length) return formError('edit-error', 'A bill must keep at least one item.');
-              const totals = recalc();
-              const method = $('edit-method')?.value || 'cash';
-              const phone = String($('edit-phone')?.value || '').replace(/\D/g, '').slice(-10);
-              if (phone && phone.length !== 10) return formError('edit-error', 'Enter a valid 10-digit phone number.');
-              const button = $('edit-save');
-              button.disabled = true;
-              button.textContent = 'Saving…';
-              try {
-                await window.db.editBill(full.id, {
-                  customer_name: ($('edit-name')?.value || '').trim() || null,
-                  customer_phone: phone || null,
-                  order_type: $('edit-order-type')?.value === 'takeaway' ? 'takeaway' : 'dine_in',
-                  table_no: $('edit-table')?.value.trim() || null,
-                  notes: ($('edit-notes')?.value || '').trim(),
-                  edit_reason: reason,
-                  subtotal: totals.subtotal,
-                  tax_amount: totals.tax,
-                  discount_amount: totals.discount,
-                  discount_type: 'fixed',
-                  total_amount: totals.total,
-                  payment_method: method,
-                  payment_status: method === 'credit' ? 'credit' : 'paid',
-                  payment_details: {},
-                  items: items.map((item) => {
-                    const line = (item.unit_price + item.addons_total) * item.quantity;
-                    return {
-                      product_id: item.product_id,
-                      product_name: item.product_name,
-                      variant_name: item.variant_name,
-                      hsn_code: item.hsn_code,
-                      quantity: item.quantity,
-                      unit: item.unit,
-                      unit_price: item.unit_price,
-                      discount_amount: 0,
-                      discount_type: 'fixed',
-                      tax_rate: item.tax_rate,
-                      tax_amount: round2(line * (item.tax_rate / 100)),
-                      addons_total: item.addons_total,
-                      total: round2(line),
-                      addons: (item.addons || []).map((addon) => ({
-                        name: addon.name,
-                        option: addon.option || null,
-                        price: Number(addon.price) || 0,
-                        quantity: Number(addon.quantity) || 1
-                      }))
-                    };
-                  }),
-                  payments: totals.total > 0 ? [{ method, amount: totals.total }] : []
-                });
-                closeModal();
-                toast('Bill No. ' + (full.bill_no != null ? full.bill_no : full.bill_number) + ' updated.', 'success');
-                await load();
-              } catch (error) {
-                formError('edit-error', error.message || 'Could not update the bill.');
-                button.disabled = false;
-                button.textContent = 'Save changes';
-              }
-            });
-          }
+      window.NariusBillEditor._toast = toast;
+      window.NariusBillEditor.open({
+        bill: full,
+        catalog,
+        profile: profile || {},
+        onSaved: async (updated) => {
+          toast('Bill No. ' + (bill.bill_no != null ? bill.bill_no : bill.bill_number) + ' updated.', 'success');
+          await load();
+          if (updated) reprintBill(updated);
         }
-      );
+      });
     }
 
     // --------------------------------------------------------------- voiding
@@ -847,7 +576,7 @@
             '<button class="btn btn-outline btn-small" data-pdf="' + esc(bill.id) + '">PDF</button>' +
             '<button class="btn btn-outline btn-small" data-reprint="' + esc(bill.id) + '">' + (printed ? 'Reprint' : 'Print') + '</button>' +
             (bill.voided_at ? '' : '<button class="btn btn-outline btn-small" data-edit="' + esc(bill.id) + '">Edit</button>') +
-            '<button class="btn btn-ghost btn-small" data-history="' + esc(bill.id) + '">History</button>' +
+            '<button class="btn btn-ghost btn-smallall" data-history="' + esc(bill.id) + '">History</button>' +
             (bill.voided_at ? '' : '<button class="btn btn-danger btn-small" data-void="' + esc(bill.id) + '">Cancel</button>') +
             '</div>';
           const orderText = orderTypeText(bill.order_type) + (bill.table_no ? ' · T' + bill.table_no : '');
@@ -1528,7 +1257,7 @@
             (tracked
               ? '<input type="number" class="stock-input" data-stock="' + esc(p.id) + '" placeholder="+/-" step="1" inputmode="numeric"> ' +
                 '<button class="btn btn-outline btn-small" data-apply="' + esc(p.id) + '">Apply</button> ' +
-                '<button class="btn btn-ghost btn-small" data-untrack="' + esc(p.id) + '">Stop</button>'
+                '<button class="btn btn-ghost btn-smallall" data-untrack="' + esc(p.id) + '">Stop</button>'
               : '<button class="btn btn-outline btn-small" data-track="' + esc(p.id) + '">Track stock</button>') +
             '</td>' +
             '</tr>';
@@ -1689,6 +1418,49 @@
       String(d.getDate()).padStart(2, '0');
   }
 
+  // Phone numbers are the only reliable customer identity in this POS: names
+  // are optional and walk-ins are anonymous. Store the same normalised value
+  // the billing flow uses (country code and trunk prefix removed) so a
+  // customer who returns is counted once, not once per format.
+  function normaliseAnalyticsPhone(value) {
+    let digits = String(value == null ? '' : value).replace(/\D/g, '');
+    if (digits.length > 10 && digits.startsWith('91')) digits = digits.slice(2);
+    if (digits.length > 10 && digits.startsWith('0')) digits = digits.slice(1);
+    return digits.length >= 7 ? digits : '';
+  }
+
+  function formatPercent(value) {
+    const n = Math.max(0, Math.min(100, Number(value) || 0));
+    const rounded = Math.round(n * 10) / 10;
+    return (Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1)) + '%';
+  }
+
+  function formatCount(value) {
+    return (Number(value) || 0).toLocaleString('en-IN');
+  }
+
+  // Repeat rate = customers with 2+ completed bills / all identified customers.
+  // Cancelled bills are ignored and a blank phone means an anonymous walk-in,
+  // which is deliberately excluded from both the numerator and denominator.
+  function repeatCustomerStats(bills) {
+    const billsByPhone = new Map();
+    (bills || []).forEach((bill) => {
+      if (bill.voided_at) return;
+      const phone = normaliseAnalyticsPhone(bill.customer_phone);
+      if (!phone) return;
+      billsByPhone.set(phone, (billsByPhone.get(phone) || 0) + 1);
+    });
+    let repeat = 0;
+    billsByPhone.forEach((count) => { if (count >= 2) repeat += 1; });
+    const unique = billsByPhone.size;
+    return {
+      unique,
+      repeat,
+      oneTime: unique - repeat,
+      rate: unique ? (repeat / unique) * 100 : 0
+    };
+  }
+
   function shortDate(date) {
     return new Date(date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
   }
@@ -1703,7 +1475,7 @@
     if (!entries.length) return empty(opts.emptyMessage || 'No data for this period.');
     const max = Math.max.apply(null, entries.map((entry) => Math.abs(entry.value)).concat([1]));
     return '<div class="bar-list">' + entries.map((entry) =>
-      '<div class="bar-row">' +
+      '<div class="bar-row" tabindex="0" title="' + esc(entry.label + ': ' + money(entry.value)) + '">' +
       '<div class="bar-row-head"><span>' + esc(entry.label) +
       (entry.note ? ' <span class="text-muted">' + esc(entry.note) + '</span>' : '') + '</span>' +
       '<strong>' + esc(entry.display != null ? entry.display : money(entry.value)) + '</strong></div>' +
@@ -1810,7 +1582,7 @@
       : '').join('');
 
     const dots = coords.map((coord) =>
-      '<circle cx="' + coord.x.toFixed(1) + '" cy="' + coord.y.toFixed(1) + '" r="3" class="chart-dot">' +
+      '<circle cx="' + coord.x.toFixed(1) + '" cy="' + coord.y.toFixed(1) + '" r="3" class="chart-dot" tabindex="0">' +
       '<title>' + esc(coord.point.title || (coord.point.label + ': ' + money(coord.point.value))) +
       '</title></circle>').join('');
 
@@ -1838,7 +1610,7 @@
       esc(opts.ariaLabel || 'Category bar chart') + '">' + entries.map((entry) => {
       const value = Number(entry.value) || 0;
       const height = value ? Math.max(6, Math.round((value / max) * 118)) : 2;
-      return '<div class="column-col" title="' + esc(entry.label + ': ' + money(value)) + '">' +
+      return '<div class="column-col" tabindex="0" title="' + esc(entry.label + ': ' + money(value)) + '">' +
         '<strong>' + esc(entry.display != null ? entry.display : shortMoney(value)) + '</strong>' +
         '<div class="column-bar" style="height:' + height + 'px"></div>' +
         '<span>' + esc(truncate(entry.label, 12)) + '</span></div>';
@@ -1874,7 +1646,8 @@
       end: tomorrow,
       bills: [],
       data: null,
-      loading: false
+      loading: false,
+      reloadPending: false
     };
 
     function presetRange(preset) {
@@ -1957,22 +1730,95 @@
       if (endField) endField.hidden = !custom;
     }
 
-    function statCard(label, value, hint) {
-      return '<div class="stat-card"><span class="stat-label">' + esc(label) + '</span>' +
+    function statCard(label, value, hint, options) {
+      const opts = options || {};
+      const icon = opts.icon && typeof window.nariusIcon === 'function'
+        ? '<span class="analytics-kpi-icon">' + window.nariusIcon(opts.icon, 20) + '</span>'
+        : '';
+      const meter = opts.meter != null
+        ? '<span class="analytics-kpi-meter" aria-hidden="true"><span style="width:' +
+          Math.max(0, Math.min(100, Number(opts.meter) || 0)) + '%"></span></span>'
+        : '';
+      return '<div class="stat-card analytics-kpi' + (opts.featured ? ' is-featured' : '') + '">' +
+        '<div class="analytics-kpi-top">' + icon +
+        '<span class="stat-label">' + esc(label) + '</span></div>' +
         '<strong class="stat-value">' + esc(value) + '</strong>' +
-        (hint ? '<span class="stat-hint">' + esc(hint) + '</span>' : '') + '</div>';
+        (hint ? '<span class="stat-hint">' + esc(hint) + '</span>' : '') +
+        meter + '</div>';
+    }
+
+    function miniStat(label, value, hint, tone) {
+      return '<div class="analytics-mini' + (tone ? ' is-' + tone : '') + '">' +
+        '<span>' + esc(label) + '</span><strong>' + esc(value) + '</strong>' +
+        (hint ? '<small>' + esc(hint) + '</small>' : '') + '</div>';
     }
 
     function renderStats(d) {
       const wrap = $('analytics-stats');
       if (!wrap) return;
+      const repeat = d.repeat || { unique: 0, repeat: 0, oneTime: 0, rate: 0 };
       wrap.innerHTML =
-        statCard('Net sales', money(d.sales), d.billCount + ' bill(s) · cancelled bills excluded') +
-        statCard('Average bill', money(d.average), d.itemCount + ' item(s) sold') +
-        statCard('Discounts', money(d.discount), 'Given on completed bills') +
-        statCard('Tax collected', money(d.tax), 'GST / tax on completed bills') +
-        statCard('Refunds', money(d.refund), d.voidCount + ' cancelled bill(s)') +
-        statCard('Unbilled orders', money(d.unbilledValue), d.unbilledCount + ' held/saved · not revenue');
+        statCard('Net sales', money(d.sales), d.billCount + ' completed bill(s) · cancelled excluded', { icon: 'sales' }) +
+        statCard('Customer repeat rate', formatPercent(repeat.rate),
+          repeat.unique
+            ? repeat.repeat + ' of ' + formatCount(repeat.unique) + ' identified customers returned'
+            : 'No identified customers in this period',
+          { icon: 'customers', featured: true, meter: repeat.rate }) +
+        statCard('Average bill', money(d.average), d.itemCount + ' item(s) sold', { icon: 'analytics' }) +
+        statCard('Unique customers', formatCount(repeat.unique), 'Identified by phone number',
+          { icon: 'customers' });
+
+      const mini = $('analytics-mini-stats');
+      if (mini) {
+        mini.innerHTML =
+          miniStat('Discounts', money(d.discount), 'Completed bills', 'discount') +
+          miniStat('Tax collected', money(d.tax), 'GST / tax', 'tax') +
+          miniStat('Refunds', money(d.refund), d.voidCount + ' cancelled bill(s)', 'refund') +
+          miniStat('Unbilled orders', money(d.unbilledValue), d.unbilledCount + ' held / saved · not revenue', 'held');
+      }
+    }
+
+    function renderRepeat(d) {
+      const wrap = $('repeat-container');
+      if (!wrap) return;
+      const repeat = d.repeat || { unique: 0, repeat: 0, oneTime: 0, rate: 0 };
+      const note = $('repeat-note');
+      if (note) {
+        note.textContent = repeat.unique
+          ? formatCount(repeat.unique) + ' identified customer(s) in this period'
+          : 'No identified customers in this period';
+      }
+      if (!repeat.unique) {
+        wrap.innerHTML = empty(d.billCount
+          ? 'No customer phone numbers were captured in this period. Anonymous walk-ins are excluded from repeat-rate maths.'
+          : 'No completed bills in this period.');
+        return;
+      }
+      const rate = Math.max(0, Math.min(100, repeat.rate));
+      const repeatShare = repeat.unique ? (repeat.repeat / repeat.unique) * 100 : 0;
+      wrap.innerHTML = '<div class="repeat-panel">' +
+        '<div class="repeat-ring-wrap">' +
+        '<div class="repeat-ring" style="--repeat-rate:' + rate.toFixed(2) + '" role="img" aria-label="' +
+        esc('Customer repeat rate ' + formatPercent(rate) + ', ' + repeat.repeat + ' of ' + repeat.unique + ' customers') + '">' +
+        '<div class="repeat-ring-hole"><strong>' + esc(formatPercent(rate)) + '</strong>' +
+        '<span>repeat rate</span></div></div>' +
+        '<p class="repeat-ring-caption">' + formatCount(repeat.repeat) + ' repeat · ' +
+        formatCount(repeat.oneTime) + ' one-time</p>' +
+        '</div>' +
+        '<div class="repeat-detail">' +
+        '<div class="repeat-metrics">' +
+        '<div class="repeat-metric"><span>Unique customers</span><strong>' + formatCount(repeat.unique) + '</strong>' +
+        '<small>Normalised phone numbers</small></div>' +
+        '<div class="repeat-metric is-repeat"><span>Repeat customers</span><strong>' + formatCount(repeat.repeat) + '</strong>' +
+        '<small>2 or more completed bills</small></div>' +
+        '<div class="repeat-metric"><span>One-time customers</span><strong>' + formatCount(repeat.oneTime) + '</strong>' +
+        '<small>Exactly one completed bill</small></div>' +
+        '</div>' +
+        '<div class="repeat-split" aria-hidden="true"><span class="repeat-split-fill" style="width:' +
+        repeatShare.toFixed(2) + '%"></span></div>' +
+        '<p class="repeat-note">Repeat rate = repeat customers ÷ total identified customers. ' +
+        'Cancelled bills and anonymous walk-ins (no phone number) are excluded.</p>' +
+        '</div></div>';
     }
 
     function renderTrend(d) {
@@ -2164,7 +2010,7 @@
       const best = slots.slice().sort((a, b) => b.orders - a.orders)[0];
       wrap.innerHTML = '<div class="peak-chart">' + slots.map((slot) => {
         const height = slot.orders ? Math.max(6, Math.round((slot.orders / max) * 130)) : 2;
-        return '<div class="peak-col" title="' + esc(label(slot.hour) + ': ' + slot.orders + ' bill(s), ' + money(slot.sales)) + '">' +
+        return '<div class="peak-col" tabindex="0" title="' + esc(label(slot.hour) + ': ' + slot.orders + ' bill(s), ' + money(slot.sales)) + '">' +
           '<strong>' + (slot.orders || '') + '</strong>' +
           '<div class="peak-bar" style="height:' + height + 'px"></div>' +
           '<span>' + esc(label(slot.hour).replace('AM', '').replace('PM', '')) + '</span></div>';
@@ -2218,16 +2064,22 @@
     }
 
     async function load() {
-      if (state.loading) return;
+      if (state.loading) {
+        // A quick second filter click must not be dropped, or the label and the
+        // charts can disagree. Remember it and reload once the current fetch
+        // finishes.
+        state.reloadPending = true;
+        return;
+      }
       const range = presetRange(state.preset);
       state.range = range;
       state.loading = true;
       formError('analytics-error', '');
       const label = $('analytics-range-label');
       if (label) label.textContent = rangeLabel(range);
-      ['analytics-stats', 'sales-trend-container', 'payment-container', 'order-type-container',
-        'top-products-container', 'category-container', 'orders-summary-container', 'voids-container',
-        'peak-hours-container', 'aov-container', 'least-products-container']
+      ['analytics-stats', 'analytics-mini-stats', 'repeat-container', 'sales-trend-container', 'payment-container',
+        'order-type-container', 'top-products-container', 'category-container', 'orders-summary-container',
+        'voids-container', 'peak-hours-container', 'aov-container', 'least-products-container']
         .forEach((id) => {
           const el = $(id);
           if (el) el.innerHTML = empty('Loading…');
@@ -2318,7 +2170,7 @@
           average: active.length ? round2(sales / active.length) : 0,
           itemCount,
           items,
-          products,
+          repeat: repeatCustomerStats(active),
           refund: round2(voided.reduce((sum, bill) => sum + (Number(bill.refund_amount) || 0), 0)),
           voidCount: voided.length,
           voided,
@@ -2344,6 +2196,7 @@
         };
 
         renderStats(state.data);
+        renderRepeat(state.data);
         renderTrend(state.data);
         renderPayments(state.data);
         renderOrderTypes(state.data);
@@ -2357,6 +2210,10 @@
         formError('analytics-error', 'Could not load analytics: ' + (error.message || 'unknown error'));
       } finally {
         state.loading = false;
+        if (state.reloadPending) {
+          state.reloadPending = false;
+          load();
+        }
       }
     }
 
@@ -2415,11 +2272,21 @@
       const peakRows = [['Hour', 'Bills', 'Sales']];
       ((state.extras && state.extras.peak_hours) || []).forEach((row) =>
         peakRows.push([String(row.hour).padStart(2, '0') + ':00', Number(row.orders) || 0, Number(row.sales) || 0]));
+      const repeat = state.data.repeat || { unique: 0, repeat: 0, oneTime: 0, rate: 0 };
+      const repeatRows = [
+        ['Metric', 'Value'],
+        ['Repeat rate', formatPercent(repeat.rate)],
+        ['Unique customers', repeat.unique],
+        ['Repeat customers (2+ bills)', repeat.repeat],
+        ['One-time customers', repeat.oneTime],
+        ['Excluded', 'Cancelled bills and anonymous walk-ins']
+      ];
       try {
         const kind = window.NariusExport.downloadXlsx(base, [
           { name: 'Sales', rows: salesRows, widths: [9, 20, 22, 14, 12, 8, 11, 10, 11, 12, 12, 11, 24] },
           { name: 'Payments', rows: paymentRows, widths: [14, 12, 10] },
           { name: 'Products', rows: productRows, widths: [30, 14, 12] },
+          { name: 'Repeat rate', rows: repeatRows, widths: [32, 36] },
           { name: 'Peak hours', rows: peakRows, widths: [10, 9, 12] },
           { name: 'Least sellers', rows: leastRows, widths: [30, 14, 12, 10] }
         ]);
@@ -3247,9 +3114,19 @@
       if (!window.NariusPrint || typeof window.NariusPrint.printReceipt !== 'function') {
         return toast('The print module did not load. Reload the page and try again.', 'error');
       }
-      const width = Number(bill.business_snapshot && bill.business_snapshot.receipt_width) || 80;
+      let savedProfile = null;
+      try { savedProfile = await window.db.getBusinessProfile(); } catch (_) {}
+      const printProfile = savedProfile && savedProfile.receipt_design
+        ? { receipt_design: savedProfile.receipt_design, receipt_width: savedProfile.receipt_width }
+        : null;
+      const savedWidth = Number(printProfile && printProfile.receipt_width);
+      const width = Number(
+        savedWidth === 58 || savedWidth === 80
+          ? savedWidth
+          : (bill.business_snapshot && bill.business_snapshot.receipt_width)
+      ) === 58 ? 58 : 80;
       try { await window.db.setBillPrintStatus(bill.id, 'requested'); } catch (_) {}
-      const started = window.NariusPrint.printReceipt(bill, null, {
+      const started = window.NariusPrint.printReceipt(bill, printProfile, {
         width,
         onPrinted: () => { window.db.setBillPrintStatus(bill.id, 'printed').catch(() => {}); }
       });
@@ -3324,34 +3201,857 @@
 
   // --------------------------------------------------------------- invoice
 
-  function invoicePage() {
-    const preview = $('invoice-preview');
-    const color = $('primary-color');
+  async function invoicePage() {
+    const previewBox = $('rd-preview');
+    const orderList = $('rd-order');
+    const labelGrid = $('rd-label-grid');
+    const selectionBox = $('rd-selection');
+    const selectionName = $('rd-selection-name');
+    const deselectBtn = $('rd-deselect');
+    const statusEl = $('rd-status');
+    const noteEl = $('rd-preview-note');
+    const sizeEl = $('rd-preview-size');
 
-    const apply = () => {
-      const value = color?.value || '#294538';
-      if (preview) {
-        preview.style.borderColor = value;
-        const title = preview.querySelector('[data-preview-title]');
-        if (title) title.style.color = value;
-        preview.dataset.width = $('receipt-width')?.value || '80mm';
-      }
-      try { localStorage.setItem('narius_invoice_color', value); } catch (_) {}
+    if (!previewBox || !orderList) return;
+    if (!window.NariusReceipt || !window.NariusPrint) {
+      previewBox.innerHTML = '<p class="empty-state">The print module did not load. Reload the page and try again.</p>';
+      return;
+    }
+
+    const N = window.NariusReceipt;
+    const normalize = N.normalizeDesign;
+    const STORAGE_KEY = 'narius_receipt_design';
+    const PX_PER_MM = 96 / 25.4;
+    const OFFSET_LIMIT = 10;
+    const SIZE_MIN = 0.8;
+    const SIZE_MAX = 1.3;
+    const SPACE_MIN = 0.75;
+    const SPACE_MAX = 1.35;
+    const PREVIEW_NAME = 'Preview Guest';
+    const PREVIEW_PHONE = '+91 90000 00000';
+
+    const BLOCKS = {
+      logo: { name: 'Logo', labels: [], align: 'logo_align', toggles: ['logo'] },
+      head: { name: 'Token & bill number', labels: ['token', 'bill_no'], align: '', toggles: [] },
+      meta: { name: 'Bill details', labels: ['date', 'customer', 'order', 'phone'], align: 'meta_align', toggles: ['date', 'customer', 'order', 'phone'] },
+      items: { name: 'Items', labels: ['item', 'qty', 'price'], align: '', toggles: ['item_head'] },
+      totals: { name: 'Subtotal & tax', labels: ['subtotal'], align: '', toggles: ['subtotal'] },
+      total: { name: 'Total', labels: ['total'], align: '', toggles: [] },
+      payment: { name: 'Payment', labels: ['payment'], align: 'payment_align', toggles: ['payment'] },
+      qr: { name: 'QR code', labels: ['qr_caption'], align: 'qr_align', toggles: [] },
+      footer: { name: 'Footer', labels: ['footer'], align: 'footer_align', toggles: ['footer'] }
     };
 
-    try {
-      const saved = localStorage.getItem('narius_invoice_color');
-      if (saved && color) color.value = saved;
-    } catch (_) {}
+    const BLOCK_SHOW = {
+      logo: ['logo'],
+      meta: ['date', 'customer', 'order', 'phone'],
+      items: ['item_head'],
+      totals: ['subtotal'],
+      payment: ['payment'],
+      footer: ['footer']
+    };
 
-    apply();
-    color?.addEventListener('input', apply);
-    $('receipt-width')?.addEventListener('change', apply);
+    const BLOCK_LABEL = {
+      token: 'Token',
+      bill_no: 'Bill number',
+      date: 'Date',
+      customer: 'Customer',
+      order: 'Order type',
+      phone: 'Phone',
+      item: 'Item column',
+      qty: 'Qty column',
+      price: 'Price column',
+      subtotal: 'Subtotal',
+      total: 'Total',
+      payment: 'Payment',
+      qr_caption: 'QR caption',
+      footer: 'Footer'
+    };
 
-    $('invoice-form')?.addEventListener('submit', (event) => {
-      event.preventDefault();
-      toast('Invoice preferences saved on this device.', 'success');
+    const LABELS = {
+      token: 'Token label',
+      bill_no: 'Bill number label',
+      date: 'Date label',
+      customer: 'Customer label',
+      order: 'Order label',
+      phone: 'Phone label',
+      item: 'Item column',
+      qty: 'Qty column',
+      price: 'Price column',
+      subtotal: 'Subtotal label',
+      total: 'Total label',
+      payment: 'Payment label',
+      qr_caption: 'QR caption',
+      footer: 'Footer text'
+    };
+
+    const TOGGLES = {
+      logo: 'Show logo',
+      date: 'Show date',
+      customer: 'Show customer',
+      order: 'Show order type',
+      phone: 'Show phone',
+      item_head: 'Show item headings',
+      subtotal: 'Show subtotal',
+      payment: 'Show payment line',
+      footer: 'Show footer'
+    };
+
+    let profile = null;
+    let bill = null;
+    let width = 80;
+    let design = normalize(null);
+    let showingDemo = false;
+    let showingSampleCustomer = false;
+    let selectedKey = null;
+    let previewTimer = null;
+    let dragState = null;
+    let layerDragKey = null;
+
+    function setStatus(message, isError) {
+      if (!statusEl) return;
+      statusEl.textContent = message || '';
+      statusEl.classList.toggle('is-error', Boolean(isError));
+    }
+
+    function currentDoc() {
+      const frame = previewBox.querySelector('iframe');
+      return frame && frame.contentDocument;
+    }
+
+    function offsetFor(key) {
+      return design.offsets[key] || { x: 0, y: 0 };
+    }
+
+    function clampOffset(value) {
+      const n = Number(value) || 0;
+      return Math.round(Math.min(OFFSET_LIMIT, Math.max(-OFFSET_LIMIT, n)) * 10) / 10;
+    }
+
+    function sizeFor(key) {
+      const n = Number(design.sizes[key]);
+      return Number.isFinite(n) && n > 0 ? Math.min(SIZE_MAX, Math.max(SIZE_MIN, n)) : 1;
+    }
+
+    function clampSize(value) {
+      const n = Number(value) || 1;
+      return Math.round(Math.min(SIZE_MAX, Math.max(SIZE_MIN, n)) * 100) / 100;
+    }
+
+    function spaceFor(key) {
+      const n = Number(design.spacing[key]);
+      return Number.isFinite(n) && n > 0 ? Math.min(SPACE_MAX, Math.max(SPACE_MIN, n)) : 1;
+    }
+
+    function clampSpacing(value) {
+      const n = Number(value) || 1;
+      return Math.round(Math.min(SPACE_MAX, Math.max(SPACE_MIN, n)) * 100) / 100;
+    }
+
+    function setBlockVisible(key, visible) {
+      (BLOCK_SHOW[key] || []).forEach((item) => {
+        design.show[item] = visible;
+      });
+    }
+
+    function renderOrder() {
+      orderList.innerHTML = design.order.map((key) => {
+        const meta = BLOCKS[key];
+        if (!meta) return '';
+        const showKeys = BLOCK_SHOW[key];
+        const checked = showKeys ? showKeys.some((item) => design.show[item] !== false) : true;
+        return '<li class="rd-layer' + (selectedKey === key ? ' is-selected' : '') +
+          '" draggable="true" data-block="' + key + '">' +
+          '<span class="rd-grip" aria-hidden="true">⠿</span>' +
+          '<button class="rd-layer-name" type="button" data-select="' + key + '">' + meta.name + '</button>' +
+          (showKeys
+            ? '<label class="rd-layer-eye" title="Show or hide ' + meta.name + '">' +
+              '<input type="checkbox" data-eye="' + key + '"' + (checked ? ' checked' : '') +
+              ' aria-label="Show ' + meta.name + '"><span aria-hidden="true"></span></label>'
+            : '<span class="rd-layer-lock" aria-hidden="true"></span>') +
+          '</li>';
+      }).join('');
+    }
+
+    function renderLabels() {
+      labelGrid.innerHTML = Object.keys(LABELS).map((key) => {
+        const long = key === 'qr_caption' || key === 'footer';
+        const max = key === 'footer' ? 60 : key === 'qr_caption' ? 40 : 20;
+        return '<label' + (long ? ' class="rd-span-2"' : '') + '>' + LABELS[key] +
+          '<input type="text" data-label-key="' + key + '" maxlength="' + max +
+          '" value="' + esc(design.labels[key]) + '"></label>';
+      }).join('');
+    }
+
+    function updateTypeOutputs() {
+      const typeOut = $('rd-type-out');
+      const spaceOut = $('rd-space-out');
+      if (typeOut) typeOut.textContent = Math.round(design.type_scale * 100) + '%';
+      if (spaceOut) spaceOut.textContent = Math.round(design.space_scale * 100) + '%';
+      if (sizeEl) sizeEl.textContent = width + 'mm';
+      document.querySelectorAll('input[name="rd-width"]').forEach((radio) => {
+        radio.checked = Number(radio.value) === width;
+      });
+    }
+
+    function setLabel(key, text) {
+      design = normalize(Object.assign({}, design, {
+        labels: Object.assign({}, design.labels, { [key]: text })
+      }));
+      const gridInput = labelGrid.querySelector('[data-label-key="' + key + '"]');
+      if (gridInput && gridInput !== document.activeElement) gridInput.value = design.labels[key];
+      const propInput = selectionBox && selectionBox.querySelector('input[data-prop="label"][data-key="' + key + '"]');
+      if (propInput && propInput !== document.activeElement) propInput.value = design.labels[key];
+    }
+
+    function renderSelection() {
+      if (selectionName) selectionName.textContent = selectedKey ? BLOCKS[selectedKey].name : 'Nothing selected';
+      if (deselectBtn) deselectBtn.hidden = !selectedKey;
+      orderList.querySelectorAll('.rd-layer').forEach((layer) => {
+        layer.classList.toggle('is-selected', layer.dataset.block === selectedKey);
+      });
+      if (!selectionBox) return;
+
+      if (!selectedKey) {
+        selectionBox.innerHTML = '<p class="rd-hint">Click any part of the receipt to edit it. Drag the selected element to move it. Double-click text to change the words.</p>';
+        return;
+      }
+
+      const meta = BLOCKS[selectedKey];
+      const offset = offsetFor(selectedKey);
+      let html = '';
+
+      if (meta.labels.length) {
+        html += '<div class="rd-prop-fields">' + meta.labels.map((key) => {
+          const max = key === 'footer' ? 60 : key === 'qr_caption' ? 40 : 20;
+          return '<label>' + LABELS[key] +
+            '<input type="text" data-prop="label" data-key="' + key + '" maxlength="' + max +
+            '" value="' + esc(design.labels[key]) + '"></label>';
+        }).join('') + '</div>';
+      }
+
+      if (meta.align) {
+        html += '<label class="rd-prop-field">Align' +
+          '<select data-prop="align" data-key="' + meta.align + '">' +
+          ['left', 'center', 'right'].map((value) =>
+            '<option value="' + value + '"' + (design[meta.align] === value ? ' selected' : '') + '>' +
+            value.charAt(0).toUpperCase() + value.slice(1) + '</option>').join('') +
+          '</select></label>';
+      }
+
+      if (meta.toggles.length) {
+        html += '<div class="rd-checks">' + meta.toggles.map((key) =>
+          '<label class="rd-check"><input type="checkbox" data-prop="show" data-key="' + key + '"' +
+          (design.show[key] !== false ? ' checked' : '') + '>' + TOGGLES[key] + '</label>').join('') + '</div>';
+      }
+
+      const size = sizeFor(selectedKey);
+      html += '<div class="rd-element-size">' +
+        '<div class="rd-element-size-head"><span>Element size</span>' +
+        '<button class="rd-link-btn" type="button" data-prop="reset-size">Reset size</button></div>' +
+        '<label class="rd-element-size-range">' +
+        '<input type="range" data-prop="size" min="' + SIZE_MIN + '" max="' + SIZE_MAX +
+        '" step="0.01" value="' + size + '">' +
+        '<output data-size-out>' + Math.round(size * 100) + '%</output></label>' +
+        '<p class="rd-hint">Scales only this element. Everything below it reflows inside the paper width.</p>' +
+        '</div>';
+
+      const spacing = spaceFor(selectedKey);
+      html += '<div class="rd-element-spacing">' +
+        '<div class="rd-element-spacing-head"><span>Line spacing</span>' +
+        '<button class="rd-link-btn" type="button" data-prop="reset-space">Reset spacing</button></div>' +
+        '<label class="rd-element-spacing-range">' +
+        '<input type="range" data-prop="space" min="' + SPACE_MIN + '" max="' + SPACE_MAX +
+        '" step="0.01" value="' + spacing + '">' +
+        '<output data-space-out>' + Math.round(spacing * 100) + '%</output></label>' +
+        '<p class="rd-hint">Changes the vertical gaps inside this element only. Text size and other elements stay as they are.</p>' +
+        '</div>';
+
+      html += '<div class="rd-position">' +
+        '<div class="rd-position-head"><span>Position</span>' +
+        '<button class="rd-link-btn" type="button" data-prop="reset-pos">Reset position</button></div>' +
+        '<div class="rd-position-grid">' +
+        '<label>Left / right <span data-pos-x>' + offset.x.toFixed(1) + ' mm</span>' +
+        '<input type="range" data-prop="pos-x" min="-' + OFFSET_LIMIT + '" max="' + OFFSET_LIMIT +
+        '" step="0.5" value="' + offset.x + '"></label>' +
+        '<label>Up / down <span data-pos-y>' + offset.y.toFixed(1) + ' mm</span>' +
+        '<input type="range" data-prop="pos-y" min="-' + OFFSET_LIMIT + '" max="' + OFFSET_LIMIT +
+        '" step="0.5" value="' + offset.y + '"></label>' +
+        '</div>' +
+        '<p class="rd-hint">Or drag this element directly on the receipt. Keep it inside the paper edge.</p>' +
+        '</div>' +
+        '<div class="rd-prop-actions">' +
+        '<button class="btn btn-outline btn-small" type="button" data-prop="move-up">Move up</button>' +
+        '<button class="btn btn-outline btn-small" type="button" data-prop="move-down">Move down</button>' +
+        '</div>';
+
+      selectionBox.innerHTML = html;
+    }
+
+    function applySelection(doc) {
+      if (!doc) return;
+      doc.querySelectorAll('.rc-block').forEach((block) => {
+        block.classList.toggle('is-selected', block.dataset.block === selectedKey);
+      });
+    }
+
+    function selectBlock(key) {
+      selectedKey = key && BLOCKS[key] ? key : null;
+      applySelection(currentDoc());
+      renderSelection();
+    }
+
+    function moveLayer(key, delta) {
+      const index = design.order.indexOf(key);
+      const target = index + delta;
+      if (index < 0 || target < 0 || target >= design.order.length) return;
+      const next = design.order.slice();
+      const swap = next[index];
+      next[index] = next[target];
+      next[target] = swap;
+      design = normalize(Object.assign({}, design, { order: next }));
+      renderOrder();
+      renderSelection();
+      schedulePreview(0);
+      setStatus('Moved ' + BLOCKS[key].name + ' ' + (delta < 0 ? 'up' : 'down') + '.');
+    }
+
+    function beginInlineEdit(doc, el) {
+      if (!el || el.getAttribute('contenteditable') === 'true') return;
+      const key = el.dataset.labelKey;
+      if (!key) return;
+      if (dragState) dragState = null;
+      const original = el.textContent;
+      el.setAttribute('contenteditable', 'true');
+      el.classList.add('rd-editing');
+      try {
+        const range = doc.createRange();
+        range.selectNodeContents(el);
+        const selection = doc.getSelection();
+        selection.removeAllRanges();
+        selection.addRange(range);
+        el.focus();
+      } catch (_) {}
+
+      const onKey = (event) => {
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          el.blur();
+        } else if (event.key === 'Escape') {
+          event.preventDefault();
+          el.textContent = original;
+          el.blur();
+        }
+      };
+      el.addEventListener('keydown', onKey);
+      el.addEventListener('blur', () => {
+        el.removeEventListener('keydown', onKey);
+        el.removeAttribute('contenteditable');
+        el.classList.remove('rd-editing');
+        const text = el.textContent.replace(/\s+/g, ' ').trim();
+        if (text && text !== original) {
+          setLabel(key, text);
+          schedulePreview(0);
+          setStatus('Updated ' + BLOCK_LABEL[key] + '.');
+        }
+      }, { once: true });
+    }
+
+    function wireEditor(doc) {
+      if (!doc || !doc.documentElement) return;
+      const root = doc.documentElement;
+      if (root.dataset.rdEditor === '1') return;
+      root.dataset.rdEditor = '1';
+      try {
+        const style = doc.createElement('style');
+        style.textContent =
+          '.rc-block{position:relative;cursor:grab}' +
+          '.rc-block:hover>*{outline:1px dashed rgba(185,154,101,.75);outline-offset:2px}' +
+          '.rc-block.is-selected>*{outline:1.5px solid #b99a65;outline-offset:2px}' +
+          '.rc-block.is-dragging>*{outline:2px solid #b99a65;outline-offset:2px}' +
+          '.rc-block a{pointer-events:none}' +
+          '[data-label-key]{cursor:text}' +
+          'html,body{user-select:none;touch-action:none}' +
+          '[contenteditable="true"]{user-select:text;outline:1.5px solid #b99a65;outline-offset:2px;background:rgba(185,154,101,.10)}';
+        doc.head.appendChild(style);
+      } catch (_) {}
+
+      doc.addEventListener('dragstart', (event) => event.preventDefault(), true);
+
+      doc.addEventListener('pointerdown', (event) => {
+        if (event.button !== 0) return;
+        if (event.target.closest('[contenteditable="true"]')) return;
+        const block = event.target.closest('.rc-block');
+        if (!block) {
+          selectBlock(null);
+          return;
+        }
+        const key = block.dataset.block;
+        if (selectedKey !== key) selectBlock(key);
+        const offset = offsetFor(key);
+        dragState = {
+          key,
+          block,
+          pointerId: event.pointerId,
+          kids: Array.from(block.children),
+          startX: event.clientX,
+          startY: event.clientY,
+          baseX: offset.x,
+          baseY: offset.y,
+          liveX: offset.x,
+          liveY: offset.y,
+          moved: false
+        };
+        try { block.setPointerCapture(event.pointerId); } catch (_) {}
+      }, true);
+
+      doc.addEventListener('pointermove', (event) => {
+        if (!dragState) return;
+        const dx = event.clientX - dragState.startX;
+        const dy = event.clientY - dragState.startY;
+        if (!dragState.moved && Math.abs(dx) < 3 && Math.abs(dy) < 3) return;
+        if (!dragState.moved) clearTimeout(previewTimer);
+        dragState.moved = true;
+        // The wrapper may already carry a saved offset. Clear it while the
+        // children are dragged so the live transform is not applied twice.
+        if (dragState.block.style.transform) dragState.block.style.transform = 'none';
+        dragState.block.classList.add('is-dragging');
+        const x = clampOffset(dragState.baseX + dx / PX_PER_MM);
+        const y = clampOffset(dragState.baseY + dy / PX_PER_MM);
+        dragState.liveX = x;
+        dragState.liveY = y;
+        // The wrapper may be zoomed by the element's own size. CSS zoom scales
+        // a child transform too, so divide the live offset to keep the pointer
+        // locked to the paper's millimetre grid.
+        const zoom = sizeFor(dragState.key);
+        const tx = (x / zoom).toFixed(3);
+        const ty = (y / zoom).toFixed(3);
+        dragState.kids.forEach((kid) => {
+          kid.style.transform = 'translate(' + tx + 'mm,' + ty + 'mm)';
+        });
+        setStatus('Moving ' + BLOCKS[dragState.key].name + ' · ' + x.toFixed(1) + ' mm, ' + y.toFixed(1) + ' mm');
+      }, true);
+
+      const finishDrag = () => {
+        if (!dragState) return;
+        const state = dragState;
+        dragState = null;
+        state.block.classList.remove('is-dragging');
+        try { state.block.releasePointerCapture(state.pointerId); } catch (_) {}
+        if (!state.moved) return;
+        design = normalize(Object.assign({}, design, {
+          offsets: Object.assign({}, design.offsets, {
+            [state.key]: { x: state.liveX, y: state.liveY }
+          })
+        }));
+        renderSelection();
+        schedulePreview(0);
+        setStatus('Moved ' + BLOCKS[state.key].name + ' to ' +
+          state.liveX.toFixed(1) + ' mm, ' + state.liveY.toFixed(1) + ' mm.');
+      };
+      doc.addEventListener('pointerup', finishDrag, true);
+      doc.addEventListener('pointercancel', finishDrag, true);
+
+      doc.addEventListener('click', (event) => {
+        if (event.target.closest('a')) event.preventDefault();
+        const block = event.target.closest('.rc-block');
+        selectBlock(block ? block.dataset.block : null);
+      }, true);
+
+      doc.addEventListener('dblclick', (event) => {
+        const label = event.target.closest('[data-label-key]');
+        if (label) beginInlineEdit(doc, label);
+      }, true);
+    }
+
+    function renderPreview() {
+      if (!bill) return;
+      if (dragState && dragState.moved) return;
+      const docHtml = window.NariusPrint.receiptHtmlWithQr(
+        bill,
+        Object.assign({}, profile || {}, { receipt_design: design, receipt_width: String(width) }),
+        { width }
+      );
+      if (!docHtml) {
+        previewBox.innerHTML = '<p class="empty-state">Could not build the preview. Reload the page and try again.</p>';
+        return;
+      }
+
+      const frame = document.createElement('iframe');
+      frame.className = 'rd-frame';
+      frame.title = 'Receipt preview at ' + width + 'mm';
+      frame.setAttribute('scrolling', 'no');
+      frame.style.width = width + 'mm';
+      frame.style.height = Math.round(width * 5.8) + 'px';
+
+      const fit = () => {
+        try {
+          const inner = frame.contentDocument;
+          if (!inner || !inner.body) return;
+          const height = Math.max(
+            inner.body.scrollHeight,
+            Math.ceil(inner.body.getBoundingClientRect().height)
+          );
+          if (height > 0) frame.style.height = Math.ceil(height + 1) + 'px';
+        } catch (_) {}
+      };
+
+      frame.addEventListener('load', () => {
+        fit();
+        try {
+          const inner = frame.contentDocument;
+          inner.querySelectorAll('img').forEach((img) => {
+            if (!img.complete) img.addEventListener('load', fit);
+          });
+          if (inner.fonts && inner.fonts.ready) inner.fonts.ready.then(fit).catch(() => {});
+          wireEditor(inner);
+          applySelection(inner);
+        } catch (_) {}
+      });
+
+      const scroll = { top: previewBox.scrollTop, left: previewBox.scrollLeft };
+      frame.srcdoc = docHtml;
+      previewBox.innerHTML = '';
+      previewBox.appendChild(frame);
+      previewBox.scrollTop = scroll.top;
+      previewBox.scrollLeft = scroll.left;
+      if (sizeEl) sizeEl.textContent = width + 'mm';
+    }
+
+    function syncFromForm() {
+      const picked = document.querySelector('input[name="rd-width"]:checked');
+      width = Number(picked && picked.value) === 58 ? 58 : 80;
+      design = normalize(Object.assign({}, design, {
+        type_scale: $('rd-type') ? $('rd-type').value : design.type_scale,
+        space_scale: $('rd-space') ? $('rd-space').value : design.space_scale,
+        order: Array.from(orderList.querySelectorAll('.rd-layer')).map((layer) => layer.dataset.block)
+      }));
+      updateTypeOutputs();
+    }
+
+    function schedulePreview(delay) {
+      clearTimeout(previewTimer);
+      previewTimer = setTimeout(() => {
+        if (dragState && dragState.moved) return;
+        syncFromForm();
+        renderPreview();
+      }, typeof delay === 'number' ? delay : 120);
+    }
+
+    function fillForm(settings, nextWidth) {
+      width = Number(nextWidth) === 58 ? 58 : 80;
+      design = settings;
+      if ($('rd-type')) $('rd-type').value = String(design.type_scale);
+      if ($('rd-space')) $('rd-space').value = String(design.space_scale);
+      renderOrder();
+      renderLabels();
+      updateTypeOutputs();
+      renderSelection();
+    }
+
+    // --- wiring -------------------------------------------------------------
+
+    $('rd-type')?.addEventListener('input', () => schedulePreview());
+    $('rd-space')?.addEventListener('input', () => schedulePreview());
+
+    document.querySelectorAll('input[name="rd-width"]').forEach((radio) => {
+      radio.addEventListener('change', () => {
+        const picked = document.querySelector('input[name="rd-width"]:checked');
+        width = Number(picked && picked.value) === 58 ? 58 : 80;
+        updateTypeOutputs();
+        schedulePreview(0);
+      });
     });
+
+    $('rd-deselect')?.addEventListener('click', () => selectBlock(null));
+    $('rd-save')?.addEventListener('click', async () => {
+      clearTimeout(previewTimer);
+      syncFromForm();
+      const button = $('rd-save');
+      if (button) {
+        button.disabled = true;
+        button.textContent = 'Saving…';
+      }
+      try {
+        const saved = await window.db.saveBusinessProfile({
+          receipt_design: design,
+          receipt_width: String(width)
+        });
+        profile = Object.assign({}, profile || {}, saved || {}, {
+          receipt_design: design,
+          receipt_width: String(width)
+        });
+        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(design)); } catch (_) {}
+        setStatus('Saved. New bills will print with this design.', false);
+        toast('Receipt design saved.', 'success');
+      } catch (error) {
+        setStatus('Could not save: ' + error.message, true);
+        toast('Could not save the receipt design: ' + error.message, 'error');
+      } finally {
+        if (button) {
+          button.disabled = false;
+          button.textContent = 'Save design';
+        }
+      }
+    });
+
+    $('rd-reset')?.addEventListener('click', () => {
+      clearTimeout(previewTimer);
+      selectedKey = null;
+      design = normalize(null);
+      fillForm(design, width);
+      renderPreview();
+      setStatus('Reference design restored in the preview. Save to keep it.', false);
+    });
+
+    labelGrid?.addEventListener('input', (event) => {
+      const input = event.target.closest('[data-label-key]');
+      if (!input) return;
+      setLabel(input.dataset.labelKey, input.value);
+      schedulePreview();
+    });
+
+    orderList.addEventListener('click', (event) => {
+      if (event.target.closest('[data-eye]')) return;
+      const layer = event.target.closest('.rd-layer');
+      if (layer) selectBlock(layer.dataset.block);
+    });
+
+    orderList.addEventListener('change', (event) => {
+      const input = event.target;
+      if (!input.dataset.eye) return;
+      setBlockVisible(input.dataset.eye, input.checked);
+      renderSelection();
+      schedulePreview(0);
+    });
+
+    orderList.addEventListener('dragstart', (event) => {
+      const layer = event.target.closest('.rd-layer');
+      if (!layer) return;
+      layerDragKey = layer.dataset.block;
+      layer.classList.add('is-dragging');
+      if (event.dataTransfer) {
+        event.dataTransfer.effectAllowed = 'move';
+        try { event.dataTransfer.setData('text/plain', layerDragKey); } catch (_) {}
+      }
+    });
+
+    orderList.addEventListener('dragover', (event) => {
+      if (!layerDragKey) return;
+      event.preventDefault();
+      const dragging = orderList.querySelector('.rd-layer.is-dragging');
+      if (!dragging) return;
+      const after = layerAfter(event.clientY);
+      if (after === dragging) return;
+      if (after) orderList.insertBefore(dragging, after);
+      else orderList.appendChild(dragging);
+    });
+
+    orderList.addEventListener('dragend', () => {
+      const dragging = orderList.querySelector('.rd-layer.is-dragging');
+      if (dragging) dragging.classList.remove('is-dragging');
+      layerDragKey = null;
+      const next = Array.from(orderList.querySelectorAll('.rd-layer')).map((layer) => layer.dataset.block);
+      design = normalize(Object.assign({}, design, { order: next }));
+      renderOrder();
+      schedulePreview(0);
+      setStatus('Layer order updated.');
+    });
+
+    function layerAfter(y) {
+      const layers = Array.from(orderList.querySelectorAll('.rd-layer:not(.is-dragging)'));
+      let closest = null;
+      let closestOffset = Number.NEGATIVE_INFINITY;
+      layers.forEach((layer) => {
+        const box = layer.getBoundingClientRect();
+        const offset = y - box.top - box.height / 2;
+        if (offset < 0 && offset > closestOffset) {
+          closestOffset = offset;
+          closest = layer;
+        }
+      });
+      return closest;
+    }
+
+    if (selectionBox) {
+      selectionBox.addEventListener('input', (event) => {
+        const input = event.target;
+        if (!selectedKey) return;
+        if (input.dataset.prop === 'label') {
+          setLabel(input.dataset.key, input.value);
+          schedulePreview();
+          return;
+        }
+        if (input.dataset.prop === 'size') {
+          const size = clampSize(input.value);
+          design = normalize(Object.assign({}, design, {
+            sizes: Object.assign({}, design.sizes, { [selectedKey]: size })
+          }));
+          const output = selectionBox.querySelector('[data-size-out]');
+          if (output) output.textContent = Math.round(size * 100) + '%';
+          schedulePreview();
+          return;
+        }
+        if (input.dataset.prop === 'space') {
+          const spacing = clampSpacing(input.value);
+          design = normalize(Object.assign({}, design, {
+            spacing: Object.assign({}, design.spacing, { [selectedKey]: spacing })
+          }));
+          const output = selectionBox.querySelector('[data-space-out]');
+          if (output) output.textContent = Math.round(spacing * 100) + '%';
+          schedulePreview();
+          return;
+        }
+        if (input.dataset.prop === 'pos-x' || input.dataset.prop === 'pos-y') {
+          const axis = input.dataset.prop === 'pos-x' ? 'x' : 'y';
+          const offset = Object.assign({ x: 0, y: 0 }, offsetFor(selectedKey));
+          offset[axis] = clampOffset(input.value);
+          design = normalize(Object.assign({}, design, {
+            offsets: Object.assign({}, design.offsets, { [selectedKey]: offset })
+          }));
+          const output = selectionBox.querySelector(axis === 'x' ? '[data-pos-x]' : '[data-pos-y]');
+          if (output) output.textContent = offset[axis].toFixed(1) + ' mm';
+          schedulePreview();
+        }
+      });
+
+      selectionBox.addEventListener('change', (event) => {
+        const input = event.target;
+        if (!selectedKey) return;
+        if (input.dataset.prop === 'align') {
+          design = normalize(Object.assign({}, design, { [input.dataset.key]: input.value }));
+          schedulePreview(0);
+        } else if (input.dataset.prop === 'show') {
+          design = normalize(Object.assign({}, design, {
+            show: Object.assign({}, design.show, { [input.dataset.key]: input.checked })
+          }));
+          renderOrder();
+          schedulePreview(0);
+        }
+      });
+
+      selectionBox.addEventListener('click', (event) => {
+        const button = event.target.closest('[data-prop]');
+        if (!button || !selectedKey) return;
+        const prop = button.dataset.prop;
+        if (prop === 'reset-pos') {
+          design = normalize(Object.assign({}, design, {
+            offsets: Object.assign({}, design.offsets, { [selectedKey]: { x: 0, y: 0 } })
+          }));
+          renderSelection();
+          schedulePreview(0);
+          setStatus('Position reset.');
+        } else if (prop === 'reset-size') {
+          design = normalize(Object.assign({}, design, {
+            sizes: Object.assign({}, design.sizes, { [selectedKey]: 1 })
+          }));
+          renderSelection();
+          schedulePreview(0);
+          setStatus('Element size reset.');
+        } else if (prop === 'reset-space') {
+          design = normalize(Object.assign({}, design, {
+            spacing: Object.assign({}, design.spacing, { [selectedKey]: 1 })
+          }));
+          renderSelection();
+          schedulePreview(0);
+          setStatus('Line spacing reset.');
+        } else if (prop === 'move-up' || prop === 'move-down') {
+          moveLayer(selectedKey, prop === 'move-up' ? -1 : 1);
+        }
+      });
+    }
+
+    // --- load ---------------------------------------------------------------
+
+    try {
+      profile = await window.db.getBusinessProfile();
+    } catch (error) {
+      toast('Could not load your business profile: ' + error.message, 'error');
+    }
+
+    let stored = profile && profile.receipt_design;
+    if (!stored) {
+      try { stored = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null'); } catch (_) {}
+    }
+    design = normalize(stored);
+    width = Number((profile && profile.receipt_width) || 80) === 58 ? 58 : 80;
+
+    let latest = null;
+    try {
+      const recent = await window.db.getBills(1);
+      if (recent && recent.length) latest = recent[0];
+    } catch (error) {
+      console.warn('Receipt preview could not load bills', error);
+    }
+    if (latest) {
+      try {
+        bill = await window.db.getBillFull(latest.id);
+      } catch (_) {
+        bill = latest;
+      }
+    }
+    if (!bill) {
+      bill = demoBill();
+      showingDemo = true;
+    } else {
+      // Real bills often have no customer because the counter skips the
+      // optional name. The designer still has to show what those fields look
+      // like, so fill only the missing values in this preview copy. The saved
+      // bill and everything it prints stay untouched.
+      const name = String(bill.customer_name || '').trim();
+      const phone = String(bill.customer_phone || '').trim();
+      const nameMissing = !name || name.toLowerCase() === 'walk-in';
+      const phoneMissing = !phone;
+      if (nameMissing || phoneMissing) {
+        bill = Object.assign({}, bill, {
+          customer_name: nameMissing ? PREVIEW_NAME : name,
+          customer_phone: phoneMissing ? PREVIEW_PHONE : phone
+        });
+        showingSampleCustomer = true;
+      }
+    }
+
+    fillForm(design, width);
+
+    if (noteEl) {
+      noteEl.textContent = showingDemo
+        ? 'No saved bills yet — showing a sample bill so you can design the layout.'
+        : 'Latest saved bill · Bill No. ' + (bill.bill_no != null ? bill.bill_no : '') +
+          (bill.token_no != null ? ' · Token ' + N.formatToken(bill.token_no) : '') +
+          (showingSampleCustomer ? ' · sample name and phone' : '');
+    }
+
+    renderPreview();
+  }
+
+  // Shown only until the first bill exists. It runs through the exact same
+  // print renderer as a real bill, so spacing, wording and position are honest.
+  function demoBill() {
+    return {
+      bill_no: 42,
+      token_no: 7,
+      public_token: 'designer-preview',
+      created_at: new Date().toISOString(),
+      order_type: 'dine_in',
+      customer_name: 'Preview Guest',
+      customer_phone: '+91 90000 00000',
+      items: [
+        { product_name: 'Cappuccino', quantity: 2, total: 240, tax_rate: 5, tax_amount: 12 },
+        { product_name: 'Butter Croissant', quantity: 1, total: 90, tax_rate: 5, tax_amount: 4.5 },
+        {
+          product_name: 'Club Sandwich', quantity: 1, total: 260, tax_rate: 5, tax_amount: 13,
+          addons: [{ option: 'Extra cheese', quantity: 1, price: 40 }]
+        }
+      ],
+      subtotal: 590,
+      tax_amount: 29.5,
+      discount_amount: 0,
+      total_amount: 619.5,
+      payment_method: 'cash',
+      payment_status: 'paid',
+      payments: [{ method: 'cash', amount: 619.5 }],
+      business_snapshot: {}
+    };
   }
 
   // ------------------------------------------------------------------ router

@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Analytics - NARIUS By Abhinash</title>
-  <meta name="theme-color" content="#294538">
+  <meta name="theme-color" content="#20392f">
   <link rel="icon" href="favicon.ico" sizes="any">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="icon" href="assets/icons/favicon-32.png" type="image/png" sizes="32x32">
@@ -48,23 +48,36 @@
       </aside>
 
       <main class="main-content analytics-main">
-        <header class="page-header">
-          <h1>Analytics &amp; Reports</h1>
-          <p>Completed sales only. Cancelled bills and unbilled orders are separated.</p>
+        <header class="page-header analytics-header">
+          <div>
+            <span class="analytics-eyebrow">Reports</span>
+            <h1>Analytics &amp; Reports</h1>
+            <p>Completed sales only. Cancelled bills and unbilled orders are separated out, never mixed into revenue.</p>
+          </div>
+          <div class="analytics-header-badge" aria-hidden="true">
+            <span class="analytics-header-dot"></span>
+            Live data
+          </div>
         </header>
 
         <div class="card analytics-toolbar">
-          <div class="preset-row" id="preset-row" role="group" aria-label="Date range">
-            <button type="button" class="chip" data-preset="today">Today</button>
-            <button type="button" class="chip" data-preset="yesterday">Yesterday</button>
-            <button type="button" class="chip" data-preset="week">This week</button>
-            <button type="button" class="chip active" data-preset="month">This month</button>
-            <button type="button" class="chip" data-preset="last3">Last 3 months</button>
-            <button type="button" class="chip" data-preset="last6">Last 6 months</button>
-            <button type="button" class="chip" data-preset="year">Last 1 year</button>
-            <button type="button" class="chip" data-preset="fy">Financial year</button>
-            <button type="button" class="chip" data-preset="all">All time</button>
-            <button type="button" class="chip" data-preset="custom">Custom</button>
+          <div class="analytics-toolbar-head">
+            <div>
+              <span class="analytics-toolbar-label">Reporting period</span>
+              <p class="analytics-range-label" id="analytics-range-label">This month</p>
+            </div>
+            <div class="preset-row" id="preset-row" role="group" aria-label="Date range">
+              <button type="button" class="chip" data-preset="today">Today</button>
+              <button type="button" class="chip" data-preset="yesterday">Yesterday</button>
+              <button type="button" class="chip" data-preset="week">This week</button>
+              <button type="button" class="chip active" data-preset="month">This month</button>
+              <button type="button" class="chip" data-preset="last3">Last 3 months</button>
+              <button type="button" class="chip" data-preset="last6">Last 6 months</button>
+              <button type="button" class="chip" data-preset="year">Last 1 year</button>
+              <button type="button" class="chip" data-preset="fy">Financial year</button>
+              <button type="button" class="chip" data-preset="all">All time</button>
+              <button type="button" class="chip" data-preset="custom">Custom</button>
+            </div>
           </div>
           <div class="analytics-range-row">
             <div class="field">
@@ -85,78 +98,121 @@
               <button class="btn btn-outline" id="analytics-export" type="button">Export CSV</button>
             </div>
           </div>
-          <p class="analytics-range-label" id="analytics-range-label">This month</p>
           <p class="form-error" id="analytics-error" hidden></p>
         </div>
 
         <div class="stat-grid analytics-stats" id="analytics-stats">
           <p class="empty-state">Loading…</p>
         </div>
+        <div class="analytics-mini-stats" id="analytics-mini-stats"></div>
 
-        <div class="analytics-grid">
-          <section class="card analytics-card-wide">
-            <div class="card-head-row">
-              <h2>Sales trend</h2>
-              <span class="text-muted" id="trend-note"></span>
+        <section class="analytics-section" aria-labelledby="retention-heading">
+          <div class="analytics-section-head">
+            <div>
+              <span class="analytics-eyebrow">Customer retention</span>
+              <h2 id="retention-heading">Repeat rate</h2>
             </div>
-            <div id="sales-trend-container"><p class="empty-state">Loading…</p></div>
+            <span class="analytics-section-note" id="repeat-note"></span>
+          </div>
+          <section class="card analytics-repeat-card">
+            <div id="repeat-container"><p class="empty-state">Loading…</p></div>
           </section>
+        </section>
 
-          <section class="card">
-            <div class="card-head-row"><h2>Payment methods</h2><span class="text-muted" id="split-note"></span></div>
-            <div id="payment-container"><p class="empty-state">Loading…</p></div>
-          </section>
-
-          <section class="card">
-            <h2>Dine-in vs Takeaway</h2>
-            <div id="order-type-container"><p class="empty-state">Loading…</p></div>
-          </section>
-
-          <section class="card">
-            <h2>Top products</h2>
-            <div id="top-products-container"><p class="empty-state">Loading…</p></div>
-          </section>
-
-          <section class="card">
-            <h2>Sales by category</h2>
-            <div id="category-container"><p class="empty-state">Loading…</p></div>
-          </section>
-
-          <section class="card">
-            <h2>Orders &amp; kitchen</h2>
-            <div id="orders-summary-container"><p class="empty-state">Loading…</p></div>
-          </section>
-
-          <section class="card analytics-card-wide">
-            <h2>Cancelled bills and refunds</h2>
-            <div id="voids-container"><p class="empty-state">Loading…</p></div>
-          </section>
-        </div>
-        <div class="analytics-extra-grid">
-          <section class="card">
-            <div class="card-head-row">
-              <h2>Peak business hours</h2>
-              <span class="text-muted">By completed bills</span>
+        <section class="analytics-section" aria-labelledby="sales-heading">
+          <div class="analytics-section-head">
+            <div>
+              <span class="analytics-eyebrow">Sales performance</span>
+              <h2 id="sales-heading">Revenue &amp; payment mix</h2>
             </div>
-            <div id="peak-hours-container"><p class="empty-state">Loading…</p></div>
-          </section>
+            <span class="analytics-section-note">Finalized bills in the selected period</span>
+          </div>
+          <div class="analytics-grid">
+            <section class="card analytics-card-wide analytics-chart-card">
+              <div class="card-head-row">
+                <h2>Sales trend</h2>
+                <span class="text-muted" id="trend-note"></span>
+              </div>
+              <div id="sales-trend-container"><p class="empty-state">Loading…</p></div>
+            </section>
 
-          <section class="card">
-            <div class="card-head-row">
-              <h2>Average order value</h2>
-              <span class="text-muted">Eligible finalized sales</span>
-            </div>
-            <div id="aov-container"><p class="empty-state">Loading…</p></div>
-          </section>
+            <section class="card analytics-chart-card">
+              <div class="card-head-row"><h2>Payment methods</h2><span class="text-muted" id="split-note"></span></div>
+              <div id="payment-container"><p class="empty-state">Loading…</p></div>
+            </section>
 
-          <section class="card analytics-card-wide">
-            <div class="card-head-row">
-              <h2>Least-selling products</h2>
-              <span class="text-muted">Lowest quantity in the selected period · zero sales included</span>
+            <section class="card analytics-chart-card">
+              <h2>Dine-in vs Takeaway</h2>
+              <div id="order-type-container"><p class="empty-state">Loading…</p></div>
+            </section>
+          </div>
+        </section>
+
+        <section class="analytics-section" aria-labelledby="menu-heading">
+          <div class="analytics-section-head">
+            <div>
+              <span class="analytics-eyebrow">Menu performance</span>
+              <h2 id="menu-heading">What is selling</h2>
             </div>
-            <div id="least-products-container"><p class="empty-state">Loading…</p></div>
-          </section>
-        </div>
+            <span class="analytics-section-note">Quantity and revenue from completed bills</span>
+          </div>
+          <div class="analytics-grid">
+            <section class="card analytics-chart-card">
+              <h2>Top products</h2>
+              <div id="top-products-container"><p class="empty-state">Loading…</p></div>
+            </section>
+
+            <section class="card analytics-chart-card">
+              <h2>Sales by category</h2>
+              <div id="category-container"><p class="empty-state">Loading…</p></div>
+            </section>
+
+            <section class="card analytics-card-wide analytics-chart-card">
+              <div class="card-head-row">
+                <h2>Least-selling products</h2>
+                <span class="text-muted">Lowest quantity in the selected period · zero sales included</span>
+              </div>
+              <div id="least-products-container"><p class="empty-state">Loading…</p></div>
+            </section>
+          </div>
+        </section>
+
+        <section class="analytics-section" aria-labelledby="operations-heading">
+          <div class="analytics-section-head">
+            <div>
+              <span class="analytics-eyebrow">Operations</span>
+              <h2 id="operations-heading">Orders, kitchen &amp; adjustments</h2>
+            </div>
+            <span class="analytics-section-note">Held orders are shown separately from revenue</span>
+          </div>
+          <div class="analytics-grid">
+            <section class="card analytics-chart-card">
+              <h2>Orders &amp; kitchen</h2>
+              <div id="orders-summary-container"><p class="empty-state">Loading…</p></div>
+            </section>
+
+            <section class="card analytics-chart-card">
+              <div class="card-head-row">
+                <h2>Peak business hours</h2>
+                <span class="text-muted">By completed bills</span>
+              </div>
+              <div id="peak-hours-container"><p class="empty-state">Loading…</p></div>
+            </section>
+
+            <section class="card analytics-chart-card">
+              <div class="card-head-row">
+                <h2>Average order value</h2>
+                <span class="text-muted">Eligible finalized sales</span>
+              </div>
+              <div id="aov-container"><p class="empty-state">Loading…</p></div>
+            </section>
+
+            <section class="card analytics-card-wide analytics-chart-card">
+              <h2>Cancelled bills and refunds</h2>
+              <div id="voids-container"><p class="empty-state">Loading…</p></div>
+            </section>
+          </div>
+        </section>
       </main>
     </div>
   </div>
